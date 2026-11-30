@@ -10,7 +10,7 @@
 #include "conv.h"
 #include "../models/read_csv.h"
 #include "linear.h"
-#include "pooling.h"
+//#include "pooling.h"
 
 // c++ -O3 -march=native -ffast-math conv.cpp ../util/utils.cpp ../models/read_csv.cpp pooling.cpp -o main
 // this project solves the mnist dataset
@@ -30,12 +30,12 @@ int main() {
     std::vector<float> dont = {0};
     divide_data(dataset.data, dont, 255.f, dataset.cols, dataset.rows);
     
-    mConv conv0(3, 3, 1, 28, 28, 4);
-    mConv conv1(3, 3, 4, 26, 26, 2);
-    mConv conv2(3, 3, 2, 24, 24, 1);
-    LinearLayer layer1(484, 288);
-    LinearLayer layer2(288, 144);
-    LinearLayer layer3(144, 10);
+    mConv conv0(3, 3, 1, 28, 28, 4, 1, 0);
+    mConv conv1(3, 3, 4, 26, 26, 2, 1, 0);
+    mConv conv2(4, 4, 2, 24, 24, 1, 2, 1); // (Win - k + 2p)/s + 1
+    LinearLayer layer1(144, 288);
+    LinearLayer layer2(288, 100);
+    LinearLayer layer3(100, 10);
 
 
     conv0.setActivationFunction(mReLU);
@@ -55,6 +55,7 @@ int main() {
 
     size_t epochs = 100;
     float learning_rate = 0.0001;
+    size_t batch_size = 64;
     std::cout << "starting" << "\n";
     
     for (size_t e = 0; e < epochs; ++e) {
@@ -98,7 +99,7 @@ int main() {
             conv1.updateLayer(conv2.delta0.data(), learning_rate);
             conv0.updateLayer(conv1.delta0.data(), learning_rate);
             
-            if (i % 5000 == 0 && e != 0) {
+            if (i % 5001 == 0 && e != 0) {
                 for (int q = 0; q < 10; ++q) {
                     std::cout << layer3.output[q] << "-" << actual_data[q] << "\n";
                 }

@@ -72,6 +72,6 @@ void averagepool(const float* __restrict data, float* __restrict output, const s
 }
 
 
-void deriv_maxpool();
+//void deriv_maxpool();
 
-void deriv_averagepool;
+//void deriv_averagepool;

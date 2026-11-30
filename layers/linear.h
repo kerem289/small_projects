@@ -14,66 +14,79 @@ public:
     size_t input_height;
     size_t out_width;
     size_t out_height;
+    size_t batch_size;
     std::vector<float> weights;
     std::vector<float> bias;
     std::vector<float> output;
     std::vector<float> last_input;
     std::vector<float> activation_result;
     std::vector<float> activation_derivative;
-    std::vector<float> error;
     std::vector<float> delta0;
+    std::vector<float> d_weights; // same size as weights: out_width * input_width
+    std::vector<float> d_bias;    // same size as bias: out_width
     void (*activation_function)(float* __restrict matrix, float* __restrict out, size_t total_elements);
     void (*activation_func_derivative)(float* __restrict matrix, float* __restrict out, size_t total_elements);
 
-    explicit LinearLayer(size_t wi, size_t wo) : input_width(wi), out_width(wo) {
+    explicit LinearLayer(size_t wi, size_t wo, size_t bs) : input_width(wi), out_width(wo), batch_size(bs) {
         // output width = weights height
         // input width = weights width
         input_height = 1;
         out_height = 1;
         bias.resize(wo);
         weights.resize(wi * wo); // wo row wi column
-        output.resize(wo);
-        activation_result.resize(wo);
-        activation_derivative.resize(wo);
-        error.resize(wo);
-        delta0.resize(input_width, 0.f);
+
+        d_weights.resize(wi * wo, 0.f);
+        d_bias.resize(wo, 0.f);
+        
+        output.resize(bs * wo);
+        activation_result.resize(bs * wo);
+        activation_derivative.resize(bs * wo);
+        delta0.resize(bs * wi, 0.f);
+        last_input.resize(bs * wi);
 
         generateRandomValues(weights);
         generateRandomValues(bias);
     }
 
-    void calculate(std::vector<float>& input) {
-        last_input = input;
-        // std::fill(output.begin(), output.end(), 0.0f);
-        multiplyRowMatrix(input.data(), weights.data(), output.data(), input_width, out_width);
-        for (size_t i = 0; i < out_width; ++i) {
-            output[i] = bias[i] + output[i];
+    void calculate(std::vector<float>& input, size_t cur_batch) {
+        std::copy_n(input.data(), cur_batch * input_width, last_input.data());
+        #pragma omp parallel for
+        for (size_t b = 0; b < cur_batch; ++b) {
+            const float* in_ptr = last_input.data() + b * input_width; // get the current batch
+            float* out_ptr = output.data() + b * out_width; // get the current batch associated with the batch size
+
+            multiplyRowMatrix(in_ptr, weights.data(), out_ptr, input_width, out_width); // multiply input with weights then write into output
+            for (size_t i = 0; i < out_width; ++i) {
+                out_ptr[i] += bias[i]; // add bias and we are done
+            }
         }
     }
 
-    void updateLayer(const float* __restrict incoming_err, const float learning_rate) {
+    void qwer(const float* __restrict error, bool is_last_layer = false) {
         std::fill(delta0.begin(), delta0.end(), 0);
-        // return_val length = out_width
-        for (size_t y = 0; y < out_width; ++y) {
-            float delta = incoming_err[y] * activation_derivative[y];
-            for (size_t x = 0; x < input_width; ++x) {
-                delta0[x] += weights[y * input_width + x] * delta;
-
-                weights[y * input_width + x] -= learning_rate * delta * last_input[x];
+        for (size_t b = 0; b < batch_size; ++b) {
+            const float* error_b = eror + b * out_width;
+            const float* deriv_b = activation_derivative + b * out_width;
+            const float* last_b = last_input + b * out_width;
+            float* d0_b = delta0.data() + b * input_width;
+            for (size_t y = 0; y < out_width; ++y) {
+                float delta = is_last_layer ? error_b[y] : error_b[y] * deriv_b[y];
+                for (size_t x = 0; x < input_width; ++x) {
+                    d0_b[x] += weights[y * input_width + x] * delta; // matrix multiplication
+                    d_weights[y * input_width + x] -= delta[y] * last_b[x];
+                }
+                d_bias[y] -= error_b[y];
             }
-            bias[y] -= delta * learning_rate;
         }
     }
 
-    void updateLastLayer(const float* __restrict error, const float learning_rate) {
-        std::fill(delta0.begin(), delta0.end(), 0);
-        for (size_t y = 0; y < out_width; ++y) {
-            float delta = error[y];
-            for (size_t x = 0; x < input_width; ++x) {
-                delta0[x] += weights[y * input_width + x] * delta; // matrix multiplication
-                weights[y * input_width + x] -= error[y] * learning_rate * last_input[x];
-            }
-            bias[y] -= error[y] * learning_rate;
+    void updateLayer(const float learning_rate) {
+        const float scale = learning_rate / static_cast<float>(batch_size);
+        for (size_t i = 0; i < weights.size(); ++i) {
+            weights[i] -= scale * d_weights[i];
+        }
+        for (size_t i = 0; i < bias.size(); ++i) {
+            bias[i] -= scale * d_bias[i];
         }
     }
 
