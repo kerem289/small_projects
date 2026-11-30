@@ -62,20 +62,22 @@ public:
         }
     }
 
-    void qwer(const float* __restrict error, bool is_last_layer = false) {
-        std::fill(delta0.begin(), delta0.end(), 0);
+    void backwards(const float* __restrict error, bool is_last_layer = false) {
+        std::fill(delta0.begin(), delta0.end(), 0.f);
+        std::fill(d_weights.begin(), d_weights.end(), 0.f);
+        std::fill(d_bias.begin(), d_bias.end(), 0.f);
         for (size_t b = 0; b < batch_size; ++b) {
-            const float* error_b = eror + b * out_width;
-            const float* deriv_b = activation_derivative + b * out_width;
-            const float* last_b = last_input + b * out_width;
+            const float* error_b = error + b * out_width;
+            const float* deriv_b = activation_derivative.data() + b * out_width;
+            const float* last_b = last_input.data() + b * input_width;
             float* d0_b = delta0.data() + b * input_width;
             for (size_t y = 0; y < out_width; ++y) {
                 float delta = is_last_layer ? error_b[y] : error_b[y] * deriv_b[y];
                 for (size_t x = 0; x < input_width; ++x) {
                     d0_b[x] += weights[y * input_width + x] * delta; // matrix multiplication
-                    d_weights[y * input_width + x] -= delta[y] * last_b[x];
+                    d_weights[y * input_width + x] -= error_b[y] * last_b[x];
                 }
-                d_bias[y] -= error_b[y];
+                d_bias[y] += error_b[y];
             }
         }
     }
@@ -88,6 +90,10 @@ public:
         for (size_t i = 0; i < bias.size(); ++i) {
             bias[i] -= scale * d_bias[i];
         }
+    }
+
+    void getOutBatch(const float batch_size) {
+        
     }
 
     void setActivationFunction(void (*func)(float* __restrict matrix, float* __restrict out, size_t total_elements)) {

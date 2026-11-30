@@ -12,12 +12,13 @@
 #include "linear.h"
 //#include "pooling.h"
 
-// c++ -O3 -march=native -ffast-math conv.cpp ../util/utils.cpp ../models/read_csv.cpp pooling.cpp -o main
+// c++ -O3 -march=native -ffast-math conv.cpp ../util/utils.cpp ../models/read_csv.cpp -o main
+// c++ -O3 -march=native -fopenmp main.cpp ../util/utils.cpp ../models/read_csv.cpp -o main
 // this project solves the mnist dataset
 
 // 785
 int main() {
-
+    
     std::unordered_map<std::string_view, float> lookup = DEFAULT_LOOKUP;
 
     // std::vector<float> scaling = DEFAULT_SCALING;
@@ -55,7 +56,7 @@ int main() {
 
     size_t epochs = 100;
     float learning_rate = 0.0001;
-    size_t batch_size = 64;
+    constexpr size_t batch_size = 64;
     std::cout << "starting" << "\n";
     
     for (size_t e = 0; e < epochs; ++e) {
