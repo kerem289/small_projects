@@ -76,7 +76,7 @@ public:
         out_height = (padded_height - kernel_height) / stride + 1;
         out_single_size = out_width * out_height;
         out_size = amount * out_width * out_height;
-        in_single_size = input_width * input_height;
+        in_single_size = input_width * input_height * kernel_depth;
 
         output.resize(out_size * bs);
         activation_result.resize(out_size * bs);
@@ -84,7 +84,7 @@ public:
         delta0.resize(input_height * input_width * kernel_depth * bs, 0.f);
         d_ker.resize(kernel_width * kernel_height * kernel_depth * amount, 0.f);
         d_bias.resize(kernel_depth * amount, 0.f);
-        last_input.resize(input_width * input_height * kernel_depth);
+        last_input.resize(input_width * input_height * kernel_depth * bs);
 
     }
 
@@ -100,7 +100,7 @@ public:
 
         #pragma omp parallel for
         for (size_t b = 0; b < curr_batch; ++b) {
-            const float* in_ptr = input.data() + b * input_width * inğut_height * kernel_depth;
+            const float* in_ptr = input.data() + b * input_width * input_height * kernel_depth;
             float* out_ptr = output.data() + b * out_size;
             for (size_t k = 0; k < kernels.size(); ++k) {
                 const Kernel& kernel = kernels[k];
@@ -130,7 +130,7 @@ public:
         
     }
 
-    void backwards(const float* __restrict error, const float learning_rate, bool is_last_layer = false) {
+    void backwards(const float* __restrict error, bool is_last_layer = false) {
         std::fill(delta0.begin(), delta0.end(), 0);
         std::fill(d_bias.begin(), d_bias.end(), 0.f);
         std::fill(d_ker.begin(), d_ker.end(), 0.f); // Temporary gradient buffer
@@ -175,7 +175,7 @@ public:
         const float scale = learning_rate / static_cast<float>(batch_size);
         for (size_t k = 0; k < kernels.size(); ++k) {
             Kernel& kernel = kernels[k];
-            const float* d_ker_k = d_ker.data() + k * ker_single_size;
+            const float* d_ker_k = d_ker.data() + k * kernel.ker.size();
             for (size_t i = 0; i < kernel.ker.size(); ++i) {
                 kernel.ker[i] -= d_ker_k[i] * scale;
             }

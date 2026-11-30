@@ -6,6 +6,7 @@
 #include "activation.h"
 #include <string>
 #include "error.h"
+#include <algorithm>
 
 class LinearLayer{
 public:
@@ -75,9 +76,9 @@ public:
                 float delta = is_last_layer ? error_b[y] : error_b[y] * deriv_b[y];
                 for (size_t x = 0; x < input_width; ++x) {
                     d0_b[x] += weights[y * input_width + x] * delta; // matrix multiplication
-                    d_weights[y * input_width + x] -= error_b[y] * last_b[x];
+                    d_weights[y * input_width + x] += delta * last_b[x];
                 }
-                d_bias[y] += error_b[y];
+                d_bias[y] += delta;
             }
         }
     }
