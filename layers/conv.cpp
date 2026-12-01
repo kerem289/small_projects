@@ -12,6 +12,8 @@
 #include "../models/read_csv.h"
 #include "linear.h"
 
+// c++ -O3 -march=native -fopenmp conv.cpp ../util/utils.cpp ../models/read_csv.cpp -o main
+
 int main() {
     std::unordered_map<std::string_view, float> lookup = DEFAULT_LOOKUP;
 
@@ -29,9 +31,10 @@ int main() {
     mConv conv0(3, 3, 1, 28, 28, 4, 1, 0, batch_size);
     mConv conv1(3, 3, 4, 26, 26, 2, 1, 0, batch_size);
     mConv conv2(4, 4, 2, 24, 24, 1, 2, 1, batch_size); // Output: 12 x 12 x 1 = 144
-    LinearLayer layer1(144, 288, batch_size);
-    LinearLayer layer2(288, 100, batch_size);
-    LinearLayer layer3(100, 10, batch_size);
+    mConv conv3(3, 3, 1, 12, 12, 1, 1, 0, batch_size);
+    LinearLayer layer1(81, 100, batch_size);
+    LinearLayer layer2(100, 50, batch_size);
+    LinearLayer layer3(50, 10, batch_size);
 
     conv0.setActivationFunction(mReLU);
     conv0.setActivationDerivative(deriv_mReLU);
@@ -42,13 +45,16 @@ int main() {
     conv2.setActivationFunction(mReLU);
     conv2.setActivationDerivative(deriv_mReLU);
 
+    conv3.setActivationFunction(mReLU);
+    conv3.setActivationDerivative(deriv_mReLU);
+
     layer1.setActivationFunction(mReLU);
     layer1.setActivationDerivative(deriv_mReLU);
 
     layer2.setActivationFunction(mReLU);
     layer2.setActivationDerivative(deriv_mReLU);
 
-    size_t epochs = 100;
+    size_t epochs = 10000;
     float learning_rate = 0.001f;
 
     // Pre-allocate batch buffers ONCE outside the loop (avoids millions of heap allocations!)
@@ -57,7 +63,6 @@ int main() {
 
     std::cout << "starting\n";
     for (size_t e = 0; e < epochs; ++e) {
-        // Step by batch_size instead of ++i
         for (size_t i = 0; i < dataset.rows; i += batch_size) {
             std::fill(actual_data.begin(), actual_data.end(), 0.f);
 
@@ -65,10 +70,8 @@ int main() {
                 size_t pos = (i + b) * dataset.cols;
                 size_t target_y = static_cast<size_t>(dataset.data[pos]);
 
-                // Set one-hot target for sample 'b'
                 actual_data[b * 10 + target_y] = 1.0f;
 
-                // Copy the 784 pixels for sample 'b' into input_vec[b * 784 ... (b + 1) * 784]
                 std::copy_n(dataset.data.data() + pos + 1, 784, input_vec.data() + b * 784);
             }
 
@@ -84,7 +87,11 @@ int main() {
             conv2.applyActivationFunction();
             conv2.applyActivationDerivative();
 
-            layer1.calculate(conv2.activation_result, batch_size);
+            conv3.calculate(conv2.activation_result, batch_size);
+            conv3.applyActivationFunction();
+            conv3.applyActivationDerivative();
+
+            layer1.calculate(conv3.activation_result, batch_size);
             layer1.applyActivationFunction();
             layer1.applyActivationDerivative();
 
@@ -101,15 +108,17 @@ int main() {
             layer2.backwards(layer3.delta0.data(), false);
             layer1.backwards(layer2.delta0.data(), false);
 
-            conv2.backwards(layer1.delta0.data(), learning_rate, false);
-            conv1.backwards(conv2.delta0.data(), learning_rate, false);
-            conv0.backwards(conv1.delta0.data(), learning_rate, false);
+            conv3.backwards(layer1.delta0.data(), false);
+            conv2.backwards(conv3.delta0.data(), false);
+            conv1.backwards(conv2.delta0.data(), false);
+            conv0.backwards(conv1.delta0.data(), false);
 
             // 4. Update Weights
             layer3.updateLayer(learning_rate);
             layer2.updateLayer(learning_rate);
             layer1.updateLayer(learning_rate);
 
+            conv3.updateLayer(learning_rate);
             conv2.updateLayer(learning_rate);
             conv1.updateLayer(learning_rate);
             conv0.updateLayer(learning_rate);
