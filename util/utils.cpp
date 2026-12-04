@@ -7,6 +7,7 @@
 #include <ranges>
 #include "image_t.h"
 #include "utils.h"
+#include <cmath>
 #include <cstring>
 #include <random>
 
@@ -28,6 +29,15 @@ void generateRandomValues(std::vector<float>& input_vector) {
     std::random_device rd;
     std::mt19937 engine(rd());
     std::uniform_real_distribution<float> dist(-0.15f, 0.15f);
+    for (auto& v : input_vector) v = dist(engine);
+}
+
+void generateHeValues(std::vector<float>& input_vector, size_t fan_in) {
+    std::random_device rd;
+    std::mt19937 engine(rd());
+    // He initialization scaled for leaky ReLU (mReLU negative slope = 0.1)
+    const float stddev = std::sqrt(2.0f / (1.01f * static_cast<float>(std::max<size_t>(1, fan_in))));
+    std::normal_distribution<float> dist(0.0f, stddev);
     for (auto& v : input_vector) v = dist(engine);
 }
 

@@ -8,6 +8,8 @@ void multiplyRowMatrix(const float* __restrict row_vector, const float* __restri
 
 void generateRandomValues(std::vector<float>& input_vector);
 
+void generateHeValues(std::vector<float>& input_vector, size_t fan_in);
+
 void multiplyMatrixCol(const int* __restrict matrix, const int* __restrict col_vector, 
     size_t source_row_count, size_t col_vector_dim, int* __restrict destination);
 

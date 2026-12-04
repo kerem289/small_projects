@@ -25,7 +25,7 @@ struct Kernel {
 
     Kernel(size_t w, size_t h, size_t d) : width(w), height(h), depth(d) {
         ker.resize(width * height * depth);
-        bias = 0.1f;
+        bias = 0.0f;
     }
 };
 
@@ -48,6 +48,7 @@ public:
     size_t padded_height;
     size_t batch_size;
     size_t k_amount;
+    size_t curr_batch_size = 0;
     std::vector<Kernel> kernels;
     std::vector<float> output;
     std::vector<float> last_input;
@@ -83,22 +84,28 @@ public:
         activation_derivative.resize(out_size * bs);
         delta0.resize(input_height * input_width * kernel_depth * bs, 0.f);
         d_ker.resize(kernel_width * kernel_height * kernel_depth * amount, 0.f);
-        d_bias.resize(kernel_depth * amount, 0.f);
+        d_bias.resize(amount, 0.f);
         last_input.resize(input_width * input_height * kernel_depth * bs);
 
     }
 
     void generateKernel() {
-        Kernel kernel(kernel_width,kernel_height,kernel_depth);
-        generateRandomValues(kernel.ker);
+        Kernel kernel(kernel_width, kernel_height, kernel_depth);
+        generateHeValues(kernel.ker, kernel_width * kernel_height * kernel_depth);
         kernels.push_back(kernel);
     }
 
     void calculate(std::vector<float>& input, size_t curr_batch) {
+        if (curr_batch == 0 || curr_batch > batch_size) {
+            throw std::invalid_argument("Invalid batch size in mConv::calculate");
+        }
+        if (input.size() != batch_size * in_single_size && input.size() != curr_batch * in_single_size) {
+            throw std::invalid_argument("Input size mismatch in mConv::calculate");
+        }
         // I will optimize this later (less loop). For now, leave it
-        std::copy_n(input.data(), curr_batch * input_width * input_height * kernel_depth, last_input.data());
-
-        #pragma omp parallel for
+        std::copy_n(input.data(), curr_batch * in_single_size, last_input.data());
+        curr_batch_size = curr_batch;
+        #pragma omp parallel for if(curr_batch >= 8)
         for (size_t b = 0; b < curr_batch; ++b) {
             const float* in_ptr = input.data() + b * input_width * input_height * kernel_depth;
             float* out_ptr = output.data() + b * out_size;
@@ -131,48 +138,65 @@ public:
     }
 
     void backwards(const float* __restrict error, bool is_last_layer = false) {
-        std::fill(delta0.begin(), delta0.end(), 0);
+        std::fill(delta0.begin(), delta0.begin() + curr_batch_size * in_single_size, 0.f);
         std::fill(d_bias.begin(), d_bias.end(), 0.f);
         std::fill(d_ker.begin(), d_ker.end(), 0.f); // Temporary gradient buffer
-        for (size_t b = 0; b < batch_size; ++b) {
-            for (size_t k = 0; k < kernels.size(); ++k) {
-                float total_error = 0.f;
-                Kernel& kernel = kernels[k];
-                const float* error_b = error + b * out_size;
-                const float* deriv_b = activation_derivative.data() + b * out_size;
-                const float* last_b = last_input.data() + b * in_single_size;
-                float* d0_b = delta0.data() + b * in_single_size;
-                for (size_t y = 0, out_y = 0; out_y < out_height; y += stride, ++out_y) {
-                    for (size_t x = 0, out_x = 0; out_x < out_width; x += stride, ++out_x) {
-                        const size_t out_idx = (out_y * out_width + out_x) * kernels.size() + k;
-                        float delta = is_last_layer ? error_b[out_idx] : error_b[out_idx] * deriv_b[out_idx];
-                        for (size_t c = 0; c < kernel_depth; ++c) {
-                            for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
-                                if (y + kernel_y < padding || y + kernel_y >= input_height + padding) {
-                                    continue; 
-                                }
-                                for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
-                                    if (x + kernel_x < padding || x + kernel_x >= input_width + padding) {
+
+        #pragma omp parallel if(curr_batch_size >= 8)
+        {
+            std::vector<float> local_d_ker(d_ker.size(), 0.f);
+            std::vector<float> local_d_bias(d_bias.size(), 0.f);
+
+            #pragma omp for nowait
+            for (size_t b = 0; b < curr_batch_size; ++b) {
+                for (size_t k = 0; k < kernels.size(); ++k) {
+                    float total_error = 0.f;
+                    Kernel& kernel = kernels[k];
+                    const float* error_b = error + b * out_size;
+                    const float* deriv_b = activation_derivative.data() + b * out_size;
+                    const float* last_b = last_input.data() + b * in_single_size;
+                    float* d0_b = delta0.data() + b * in_single_size;
+                    for (size_t y = 0, out_y = 0; out_y < out_height; y += stride, ++out_y) {
+                        for (size_t x = 0, out_x = 0; out_x < out_width; x += stride, ++out_x) {
+                            const size_t out_idx = (out_y * out_width + out_x) * kernels.size() + k;
+                            float delta = is_last_layer ? error_b[out_idx] : error_b[out_idx] * deriv_b[out_idx];
+                            for (size_t c = 0; c < kernel_depth; ++c) {
+                                for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
+                                    if (y + kernel_y < padding || y + kernel_y >= input_height + padding) {
                                         continue;
                                     }
-                                    const size_t src_idx = ((y + kernel_y - padding) * input_width + (x + kernel_x - padding)) * kernel_depth + c;
-                                    const size_t kernel_idx = ((kernel_y * kernel_width + kernel_x) * kernel_depth + c);
-                                    d0_b[src_idx] += kernel.ker[kernel_idx] * delta;
-                                    d_ker[kernel_idx + k * kernel_width * kernel_height * kernel_depth] += last_b[src_idx] * delta;
+                                    for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
+                                        if (x + kernel_x < padding || x + kernel_x >= input_width + padding) {
+                                            continue;
+                                        }
+                                        const size_t src_idx = ((y + kernel_y - padding) * input_width + (x + kernel_x - padding)) * kernel_depth + c;
+                                        const size_t kernel_idx = ((kernel_y * kernel_width + kernel_x) * kernel_depth + c);
+                                        d0_b[src_idx] += kernel.ker[kernel_idx] * delta;
+                                        local_d_ker[kernel_idx + k * kernel_width * kernel_height * kernel_depth] += last_b[src_idx] * delta;
+                                    }
                                 }
                             }
+                            total_error += delta;
                         }
-                        total_error += delta;
                     }
+                    local_d_bias[k] += total_error;
                 }
-                d_bias[k] += total_error;
+            }
+
+            #pragma omp critical
+            {
+                for (size_t i = 0; i < d_ker.size(); ++i) {
+                    d_ker[i] += local_d_ker[i];
+                }
+                for (size_t k = 0; k < d_bias.size(); ++k) {
+                    d_bias[k] += local_d_bias[k];
+                }
             }
         }
-        
     }
 
     void updateLayer(const float learning_rate) {
-        const float scale = learning_rate / static_cast<float>(batch_size);
+        const float scale = learning_rate / static_cast<float>(curr_batch_size);
         for (size_t k = 0; k < kernels.size(); ++k) {
             Kernel& kernel = kernels[k];
             const float* d_ker_k = d_ker.data() + k * kernel.ker.size();
@@ -189,7 +213,7 @@ public:
     }
 
     void applyActivationFunction() {
-        activation_function(output.data(), activation_result.data(), output.size());
+        activation_function(output.data(), activation_result.data(), curr_batch_size * out_size);
     }
 
     void setActivationDerivative(void (*func)(float* __restrict matrix, float* __restrict out, size_t total_elements)) {
@@ -197,10 +221,9 @@ public:
     }
 
     void applyActivationDerivative() {
-        activation_func_derivative(output.data(), activation_derivative.data(), output.size());
+        activation_func_derivative(output.data(), activation_derivative.data(), curr_batch_size * out_size);
     }
 };
-
 
 class upConv {
 public:

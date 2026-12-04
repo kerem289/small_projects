@@ -7,6 +7,7 @@
 #include <string>
 #include "error.h"
 #include <algorithm>
+#include <stdexcept>
 
 class LinearLayer{
 public:
@@ -16,6 +17,7 @@ public:
     size_t out_width;
     size_t out_height;
     size_t batch_size;
+    size_t curr_batch_size = 0;
     std::vector<float> weights;
     std::vector<float> bias;
     std::vector<float> output;
@@ -33,7 +35,7 @@ public:
         // input width = weights width
         input_height = 1;
         out_height = 1;
-        bias.resize(wo);
+        bias.resize(wo, 0.f);
         weights.resize(wi * wo); // wo row wi column
 
         d_weights.resize(wi * wo, 0.f);
@@ -45,13 +47,19 @@ public:
         delta0.resize(bs * wi, 0.f);
         last_input.resize(bs * wi);
 
-        generateRandomValues(weights);
-        generateRandomValues(bias);
+        generateHeValues(weights, wi);
     }
 
     void calculate(std::vector<float>& input, size_t cur_batch) {
+        if (cur_batch == 0 || cur_batch > batch_size) {
+            throw std::invalid_argument("Invalid batch size in LinearLayer::calculate");
+        }
+        if (input.size() != batch_size * input_width && input.size() != cur_batch * input_width) {
+            throw std::invalid_argument("Input size mismatch in LinearLayer::calculate");
+        }
         std::copy_n(input.data(), cur_batch * input_width, last_input.data());
-        #pragma omp parallel for
+        curr_batch_size = cur_batch;
+        #pragma omp parallel for if(cur_batch >= 8)
         for (size_t b = 0; b < cur_batch; ++b) {
             const float* in_ptr = last_input.data() + b * input_width; // get the current batch
             float* out_ptr = output.data() + b * out_width; // get the current batch associated with the batch size
@@ -67,7 +75,7 @@ public:
         std::fill(delta0.begin(), delta0.end(), 0.f);
         std::fill(d_weights.begin(), d_weights.end(), 0.f);
         std::fill(d_bias.begin(), d_bias.end(), 0.f);
-        for (size_t b = 0; b < batch_size; ++b) {
+        for (size_t b = 0; b < curr_batch_size; ++b) {
             const float* error_b = error + b * out_width;
             const float* deriv_b = activation_derivative.data() + b * out_width;
             const float* last_b = last_input.data() + b * input_width;
@@ -84,7 +92,7 @@ public:
     }
 
     void updateLayer(const float learning_rate) {
-        const float scale = learning_rate / static_cast<float>(batch_size);
+        const float scale = learning_rate / static_cast<float>(curr_batch_size);
         for (size_t i = 0; i < weights.size(); ++i) {
             weights[i] -= scale * d_weights[i];
         }
@@ -93,16 +101,12 @@ public:
         }
     }
 
-    void getOutBatch(const float batch_size) {
-        
-    }
-
     void setActivationFunction(void (*func)(float* __restrict matrix, float* __restrict out, size_t total_elements)) {
         activation_function = func;
     }
 
     void applyActivationFunction() {
-        activation_function(output.data(), activation_result.data(), output.size());
+        activation_function(output.data(), activation_result.data(), curr_batch_size * out_width);
     }
 
     void setActivationDerivative(void (*func)(float* __restrict matrix, float* __restrict out, size_t total_elements)) {
@@ -110,6 +114,6 @@ public:
     }
 
     void applyActivationDerivative() {
-        activation_func_derivative(output.data(), activation_derivative.data(), output.size());
+        activation_func_derivative(output.data(), activation_derivative.data(), curr_batch_size * out_width);
     }
 };

@@ -2,6 +2,7 @@
 
 
 // ** y_cols is in ascending order guaranteed
+// ** y_cols is the y values every column
 void generate_xy(std::vector<float>& data, std::vector<size_t>& y_cols, size_t batch_size, size_t rows, size_t cols) {
     if (y_cols.empty()) {
         throw std::invalid_argument("could not map the file");
@@ -9,7 +10,6 @@ void generate_xy(std::vector<float>& data, std::vector<size_t>& y_cols, size_t b
 
     std::vector<float> train_x(rows * (cols - y_cols.size()));
     std::vector<float> train_y(rows * y_cols.size());
-
 
     size_t total_ratio = static_cast<size_t>(rows * cols / batch_size); // copy first this much elements
     size_t x_ratio = train_x.size() / batch_size;

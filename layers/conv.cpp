@@ -3,7 +3,9 @@
 #include <cstring>
 #include <string>
 #include <algorithm>
-#include "memory"
+#include <numeric>
+#include <random>
+#include <cassert>
 #include "../util/stb_image.h"
 #include "../util/stb_image_write.h"
 #include "../util/image_t.h"
@@ -11,6 +13,7 @@
 #include "conv.h"
 #include "../models/read_csv.h"
 #include "linear.h"
+#include "../util/split_data.h"
 
 // c++ -O3 -march=native -fopenmp conv.cpp ../util/utils.cpp ../models/read_csv.cpp -o main
 
@@ -21,20 +24,25 @@ int main() {
     Dataset dataset = read_file(filename, lookup, 0, 0);
 
     dataset.cols = 785;
-    dataset.rows = 60000;
+    if (dataset.rows == 0 || dataset.data.size() != dataset.rows * dataset.cols) {
+        std::cerr << "Unexpected dataset dimensions: rows=" << dataset.rows
+                  << " elements=" << dataset.data.size() << "\n";
+        return 1;
+    }
+
+    constexpr size_t batch_size = 32;
+
     std::vector<float> dont = {0};
     divide_data(dataset.data, dont, 255.f, dataset.cols, dataset.rows);
 
-    constexpr size_t batch_size = 50;
-
-    // Pass batch_size to all layer constructors
+    // Architecture: 28x28x1 -> 26x26x4 -> 24x24x4 -> 12x12x2 -> 10x10x1 (100) -> 80 -> 40 -> 10
     mConv conv0(3, 3, 1, 28, 28, 4, 1, 0, batch_size);
-    mConv conv1(3, 3, 4, 26, 26, 2, 1, 0, batch_size);
-    mConv conv2(4, 4, 2, 24, 24, 1, 2, 1, batch_size); // Output: 12 x 12 x 1 = 144
-    mConv conv3(3, 3, 1, 12, 12, 1, 1, 0, batch_size);
-    LinearLayer layer1(81, 100, batch_size);
-    LinearLayer layer2(100, 50, batch_size);
-    LinearLayer layer3(50, 10, batch_size);
+    mConv conv1(3, 3, 4, 26, 26, 4, 1, 0, batch_size);
+    mConv conv2(4, 4, 4, 24, 24, 2, 2, 1, batch_size); // stride=2, padding=1 -> Output: 12 x 12 x 2 = 288
+    mConv conv3(3, 3, 2, conv2.out_width, conv2.out_height, 1, 1, 0, batch_size); // Output: 10 x 10 x 1 = 100
+    LinearLayer layer1(conv3.out_size, 80, batch_size);
+    LinearLayer layer2(80, 40, batch_size);
+    LinearLayer layer3(40, 10, batch_size);
 
     conv0.setActivationFunction(mReLU);
     conv0.setActivationDerivative(deriv_mReLU);
@@ -54,56 +62,81 @@ int main() {
     layer2.setActivationFunction(mReLU);
     layer2.setActivationDerivative(deriv_mReLU);
 
-    size_t epochs = 10000;
-    float learning_rate = 0.001f;
+    const size_t val_rows = std::min<size_t>(5000, dataset.rows / 10);
+    const size_t train_rows = dataset.rows - val_rows;
 
-    // Pre-allocate batch buffers ONCE outside the loop (avoids millions of heap allocations!)
+    std::vector<size_t> train_indices(train_rows);
+    std::iota(train_indices.begin(), train_indices.end(), 0);
+    std::mt19937 rng(42);
+
+    const size_t epochs = 15;
+    const float learning_rate = 0.03f;
+
+    // Pre-allocate batch buffers ONCE outside the loop
     std::vector<float> input_vec(batch_size * 784);
     std::vector<float> actual_data(batch_size * 10, 0.f);
+    std::vector<float> probs(batch_size * 10, 0.f);
 
-    std::cout << "starting\n";
+    std::cout << "Starting training (" << train_rows << " train, " << val_rows << " val)...\n";
     for (size_t e = 0; e < epochs; ++e) {
-        for (size_t i = 0; i < dataset.rows; i += batch_size) {
-            std::fill(actual_data.begin(), actual_data.end(), 0.f);
+        std::shuffle(train_indices.begin(), train_indices.end(), rng);
+        double epoch_loss = 0.0;
+        size_t train_correct = 0;
 
-            for (size_t b = 0; b < batch_size; ++b) {
-                size_t pos = (i + b) * dataset.cols;
-                size_t target_y = static_cast<size_t>(dataset.data[pos]);
+        for (size_t i = 0; i < train_rows; i += batch_size) {
+            const size_t cur_batch = std::min(batch_size, train_rows - i);
+            std::fill_n(actual_data.data(), cur_batch * 10, 0.f);
+
+            for (size_t b = 0; b < cur_batch; ++b) {
+                const size_t row_idx = train_indices[i + b];
+                const size_t pos = row_idx * dataset.cols;
+                const size_t target_y = static_cast<size_t>(dataset.data[pos]);
 
                 actual_data[b * 10 + target_y] = 1.0f;
-
                 std::copy_n(dataset.data.data() + pos + 1, 784, input_vec.data() + b * 784);
             }
 
-            conv0.calculate(input_vec, batch_size);
+            conv0.calculate(input_vec, cur_batch);
             conv0.applyActivationFunction();
             conv0.applyActivationDerivative();
 
-            conv1.calculate(conv0.activation_result, batch_size);
+            conv1.calculate(conv0.activation_result, cur_batch);
             conv1.applyActivationFunction();
             conv1.applyActivationDerivative();
 
-            conv2.calculate(conv1.activation_result, batch_size);
+            conv2.calculate(conv1.activation_result, cur_batch);
             conv2.applyActivationFunction();
             conv2.applyActivationDerivative();
 
-            conv3.calculate(conv2.activation_result, batch_size);
+            conv3.calculate(conv2.activation_result, cur_batch);
             conv3.applyActivationFunction();
             conv3.applyActivationDerivative();
 
-            layer1.calculate(conv3.activation_result, batch_size);
+            layer1.calculate(conv3.activation_result, cur_batch);
             layer1.applyActivationFunction();
             layer1.applyActivationDerivative();
 
-            layer2.calculate(layer1.activation_result, batch_size);
+            layer2.calculate(layer1.activation_result, cur_batch);
             layer2.applyActivationFunction();
             layer2.applyActivationDerivative();
 
-            layer3.calculate(layer2.activation_result, batch_size);
+            layer3.calculate(layer2.activation_result, cur_batch);
 
-            std::vector<float> error = merror(layer3.output.data(), actual_data.data(), layer3.out_width * batch_size);
+            softmax(layer3.output.data(), probs.data(), cur_batch, 10);
+            epoch_loss += cross_entropy(probs.data(), actual_data.data(), cur_batch * 10);
 
-            // 3. Backward Pass (note the 's' in backwards!)
+            for (size_t b = 0; b < cur_batch; ++b) {
+                const float* p_b = probs.data() + b * 10;
+                const size_t pred_class = static_cast<size_t>(std::max_element(p_b, p_b + 10) - p_b);
+                const size_t true_class = static_cast<size_t>(dataset.data[train_indices[i + b] * dataset.cols]);
+                if (pred_class == true_class) {
+                    ++train_correct;
+                }
+            }
+
+            std::vector<float> error = merror(probs.data(), actual_data.data(), cur_batch * 10);
+
+            // Backward Pass (is_last_layer = true for layer3 since softmax+CE gradient is already w.r.t. logits)
             layer3.backwards(error.data(), true);
             layer2.backwards(layer3.delta0.data(), false);
             layer1.backwards(layer2.delta0.data(), false);
@@ -113,7 +146,7 @@ int main() {
             conv1.backwards(conv2.delta0.data(), false);
             conv0.backwards(conv1.delta0.data(), false);
 
-            // 4. Update Weights
+            // Update Weights
             layer3.updateLayer(learning_rate);
             layer2.updateLayer(learning_rate);
             layer1.updateLayer(learning_rate);
@@ -122,23 +155,52 @@ int main() {
             conv2.updateLayer(learning_rate);
             conv1.updateLayer(learning_rate);
             conv0.updateLayer(learning_rate);
+        }
 
-            // Print progress every 100 batches (5,000 images)
-            if (i % 5000 == 0) {
-                std::cout << "Epoch " << e << " | Sample " << i << ":\n";
-                for (int q = 0; q < 10; ++q) {
-                    std::cout << layer3.output[q] << " - " << actual_data[q] << "\n";
-                }
-                std::cout << "\n";
+        size_t val_correct = 0;
+        double val_loss = 0.0;
+        for (size_t i = train_rows; i < dataset.rows; i += batch_size) {
+            const size_t cur_batch = std::min(batch_size, dataset.rows - i);
+            std::fill_n(actual_data.data(), cur_batch * 10, 0.f);
+            for (size_t b = 0; b < cur_batch; ++b) {
+                const size_t pos = (i + b) * dataset.cols;
+                const size_t target_y = static_cast<size_t>(dataset.data[pos]);
+                actual_data[b * 10 + target_y] = 1.0f;
+                std::copy_n(dataset.data.data() + pos + 1, 784, input_vec.data() + b * 784);
             }
 
-            if (i % 800 == 0) {
-                learning_rate -= 0.00000001f;
-                if (learning_rate < 0.00001f) {
-                    learning_rate = 0.00001f;
+            conv0.calculate(input_vec, cur_batch);
+            conv0.applyActivationFunction();
+            conv1.calculate(conv0.activation_result, cur_batch);
+            conv1.applyActivationFunction();
+            conv2.calculate(conv1.activation_result, cur_batch);
+            conv2.applyActivationFunction();
+            conv3.calculate(conv2.activation_result, cur_batch);
+            conv3.applyActivationFunction();
+            layer1.calculate(conv3.activation_result, cur_batch);
+            layer1.applyActivationFunction();
+            layer2.calculate(layer1.activation_result, cur_batch);
+            layer2.applyActivationFunction();
+            layer3.calculate(layer2.activation_result, cur_batch);
+
+            softmax(layer3.output.data(), probs.data(), cur_batch, 10);
+            val_loss += cross_entropy(probs.data(), actual_data.data(), cur_batch * 10);
+
+            for (size_t b = 0; b < cur_batch; ++b) {
+                const float* p_b = probs.data() + b * 10;
+                const size_t pred_class = static_cast<size_t>(std::max_element(p_b, p_b + 10) - p_b);
+                const size_t true_class = static_cast<size_t>(dataset.data[(i + b) * dataset.cols]);
+                if (pred_class == true_class) {
+                    ++val_correct;
                 }
             }
         }
+
+        std::cout << "Epoch " << e
+                  << " | Train Loss: " << (epoch_loss / static_cast<double>(train_rows))
+                  << " | Train Acc: " << (100.0 * static_cast<double>(train_correct) / static_cast<double>(train_rows)) << "%"
+                  << " | Val Loss: " << (val_loss / static_cast<double>(val_rows))
+                  << " | Val Acc: " << (100.0 * static_cast<double>(val_correct) / static_cast<double>(val_rows)) << "%\n";
     }
 
     return 0;
