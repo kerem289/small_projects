@@ -11,10 +11,6 @@
 #include "error.h"
 #include "activation.h"
 
-// add stride to convolutional layer so it works (do this later not now)
-// add batch size (later)
-// add pooling (later)
-// make model class that can take any type (later)
 
 struct Kernel {
     size_t width;
@@ -47,7 +43,6 @@ public:
     size_t padded_width;
     size_t padded_height;
     size_t batch_size;
-    size_t k_amount;
     size_t curr_batch_size = 0;
     std::vector<Kernel> kernels;
     std::vector<float> output;
@@ -61,7 +56,7 @@ public:
     void (*activation_func_derivative)(float* __restrict matrix, float* __restrict out, size_t total_elements);
 
     explicit mConv(size_t kw, size_t kh, size_t kd, size_t iw, size_t ih, size_t amount, size_t st, size_t pd, size_t bs) : 
-        kernel_width(kw), kernel_height(kh), kernel_depth(kd), input_width(iw), input_height(ih), k_amount(amount),
+        kernel_width(kw), kernel_height(kh), kernel_depth(kd), input_width(iw), input_height(ih),
         stride(st), padding(pd), batch_size(bs) {
         // kd = input_channel
         // @args kernel width, kernel height, kernel dimension, input width, input height, amount of kernel
@@ -102,7 +97,7 @@ public:
         if (input.size() != batch_size * in_single_size && input.size() != curr_batch * in_single_size) {
             throw std::invalid_argument("Input size mismatch in mConv::calculate");
         }
-        // I will optimize this later (less loop). For now, leave it
+
         std::copy_n(input.data(), curr_batch * in_single_size, last_input.data());
         curr_batch_size = curr_batch;
         #pragma omp parallel for if(curr_batch >= 8)

@@ -16,7 +16,13 @@
 #include "../util/split_data.h"
 
 // c++ -O3 -march=native -fopenmp conv.cpp ../util/utils.cpp ../models/read_csv.cpp -o main
+// ** THIS FILE IS FOR MNIST DATASET. ACCURATELY GUESSES AND COMPLETED TRAINING IN SECONDS
 
+// FUTURE LOOK: GENERATE A CUSTOM CLASS THAT YOU CAN JUST ADD LAYERS. MODEL CLASS
+// RUN IT ON GPU
+// MAKE A SELF GROWING MODEL
+// MAKE IT JUST LIKE BRAIN MODEL
+// MAKE YOUR OWN MODEL (EXPERIMENT) (DOING THIS NOW)
 int main() {
     std::unordered_map<std::string_view, float> lookup = DEFAULT_LOOKUP;
 
