@@ -32,8 +32,7 @@ public:
     size_t input_depth;
     size_t out_width;
     size_t out_height;
-    size_t padding;
-    size_t kernel_amount;
+    size_t out_depth;
     size_t batch_size;
     size_t kernel_depth;
     size_t kernel_count;
@@ -51,23 +50,24 @@ public:
 
     // out_dim = kernel_depth
     // dimensions = kw1, kh1, kw2, kh2, ...
-    explicit mConv(std::vector<size_t>& dimensions, size_t kd, size_t id, size_t iw, size_t ih, size_t pd, size_t bs) :
-    input_width(iw), input_height(ih), padding(pd), batch_size(bs), input_depth(id), kernel_depth(kd){
-        
+    explicit mLayer(std::vector<size_t>& dimensions, size_t id, size_t iw, size_t ih, size_t bs) :
+    input_width(iw), input_height(ih), batch_size(bs), input_depth(id) {
         kernel_count = dimensions.size()/2;
-
-        kernels.reserve(kernel_depth);
+        kernel_depth = input_depth;
+        out_depth = input_depth;
+        kernels.reserve(kernel_count);
         for (size_t i = 0; i < kernel_count; ++i) {
             generateKernel(dimensions, i);
         }
 
-        out_width = input_width + 2 * padding;
-        out_height = out_height + 2 * padding;
+        out_width = input_width;
+        out_height = input_height;
         
-
         output.resize(out_width * out_height * kernel_depth * batch_size);
+        
         last_input.resize(input_width * input_height * input_depth * batch_size, 0.f);
         delta0.resize(input_width * input_height * input_depth * batch_size, 0.f);
+        
     }
 
     void generateKernel(std::vector<size_t>& dimensions, size_t version) {
@@ -79,34 +79,29 @@ public:
     }
 
     // is this correct???
-    void calculate(std::vector<float>& input, size_t curr_batch) {
+    void calculate(std::vector<float>& input, size_t curr_batch) { // !! make sure image dimensionality matches
         if (curr_batch == 0 || curr_batch > batch_size) {
             throw std::invalid_argument("Invalid batch size in mConv::calculate");
         }
         std::copy_n(input.data(), curr_batch * input_width * input_height * input_depth, last_input.data());
+        std::fill(output.begin(), output.end(), 0.f);
         curr_batch_size = curr_batch;
         // you actually dont need double for loop. Change that later (not now)
         #pragma omp parallel for if(curr_batch >= 8)
         for (size_t b = 0; b < curr_batch_size; ++b) {
-            const float* in_ptr = input.data() + b * input_width * input_height * kernel_depth;
-            float* out_ptr = output.data() + b * out_size;
+            float* in_ptr = input.data() + b * input_width * input_height * input_depth;
+            // here, in_ptr = out_ptr thats why we dont need out_ptr
+            float* out_ptr = output.data() + b * out_width * out_height * out_depth;
             for (size_t k = 0; k < kernel_count; ++k) {
                 const Kernel& kernel = kernels[k];
-                for (size_t sy = 0; sy < input_height; sy += kernel.height) {
-                    for (size_t sx = 0; sx < input_width; sx += kernel.width) {
+                for (size_t y = 0; y < input_height; y += kernel.height) {
+                    for (size_t x = 0; x < input_width; x += kernel.width) {
                         for (size_t kernel_y = 0; kernel_y < kernel.height; ++kernel_y) {
-                            if (sy + kernel_y < padding || sy + kernel_y >= input_height + padding) {
-                                continue;
-                            }
                             for (size_t kernel_x = 0; kernel_x < kernel.width; ++kernel_x) {
-                                if (sx + kernel_x < padding || sx + kernel_x >= input_width + padding) {
-                                    continue;
-                                }
-
-                                const size_t src_idx = ((sy + kernel_y - padding) * input_width + (sx + kernel_x - padding)) * inpu_depth;
-                                const size_t kernel_idx = (kernel_y * kernel_width + kernel_x) * input_depth;
+                                const size_t src_idx = ((y + kernel_y) * input_width + (x + kernel_x)) * input_depth;
+                                const size_t kernel_idx = (kernel_y * kernel.width + kernel_x) * input_depth;
                                 for (size_t c = 0; c < input_depth; ++c) {
-                                    in_ptr[src_idx + c] = in_ptr[src_idx + c] * kernel.ker[kernel_idx + c];
+                                    out_ptr[src_idx + c] += in_ptr[src_idx + c] * kernel.ker[kernel_idx + c] + kernel.bias;
                                 }
                             }
                         }
@@ -114,8 +109,6 @@ public:
                 }
             }
         }
-
-        
     }
 
     void backwards(const float* __restrict error, bool is_last_layer = false) {
@@ -131,7 +124,7 @@ public:
     }
 
     void applyActivationFunction() {
-        activation_function(output.data(), activation_result.data(), curr_batch_size * out_size);
+        activation_function(output.data(), activation_result.data(), curr_batch_size * input_width * input_height * input_depth);
     }
 
     void setActivationDerivative(void (*func)(float* __restrict matrix, float* __restrict out, size_t total_elements)) {
@@ -139,7 +132,7 @@ public:
     }
 
     void applyActivationDerivative() {
-        activation_func_derivative(output.data(), activation_derivative.data(), curr_batch_size * out_size);
+        activation_func_derivative(output.data(), activation_derivative.data(), curr_batch_size * input_width * input_height * input_depth);
     }
 };
 
