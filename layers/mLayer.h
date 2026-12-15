@@ -112,7 +112,9 @@ public:
     }
 
     void backwards(const float* __restrict error, bool is_last_layer = false) {
-        
+        std::fill(delta0.begin(), delta0.begin() + curr_batch_size * input_width * input_height * input_depth, 0.f);
+        std::fill(d_bias.begin(), d_bias.end(), 0.f);
+        std::fill(d_ker.begin(), d_ker.end(), 0.f); // Temporary gradient buffer
     }
 
     void updateLayer(const float learning_rate) {

@@ -61,6 +61,7 @@ public:
         // kd = input_channel
         // @args kernel width, kernel height, kernel dimension, input width, input height, amount of kernel
         // out_width = (input_width - kernel_width + 1)
+        // kernel_depth = input_dimension
         // amount = out_dimension or out_dimension
         kernels.reserve(amount);
         for (size_t i = 0; i < amount; ++i) {

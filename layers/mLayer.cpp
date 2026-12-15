@@ -21,7 +21,7 @@ int main() {
     std::vector<size_t> kernels = {2,2,3,3};
     constexpr size_t width = 6;
     constexpr size_t height = 6;
-    constexpr size_t depth = 1;
+    constexpr size_t depth = 2;
     constexpr size_t batch_size = 1;
     std::vector<float> input_data(width * height * depth, 1.f);
     
@@ -31,7 +31,7 @@ int main() {
 
     for (int i = 0; i < layer.kernels.size(); ++i) {
         for (int j = 0; j < layer.kernels[i].ker.size(); ++j) {
-            if (j % layer.kernels[i].width == 0 && j != 0) {
+            if (j % (layer.kernels[i].width * layer.kernels[i].depth) == 0 && j != 0) {
                 std::cout << "\n";
             }
             std::cout << layer.kernels[i].ker[j] << " ";
@@ -44,7 +44,7 @@ int main() {
     std::cout << "--------" << "\n";
 
     for (int i = 0; i < layer.output.size(); ++i) {
-        if (i % (width) == 0) {
+        if (i % (width * depth) == 0) {
             std::cout << "\n";
         }
 
