@@ -143,7 +143,7 @@ public:
             std::vector<float> local_d_ker(d_ker.size(), 0.f);
             std::vector<float> local_d_bias(d_bias.size(), 0.f);
 
-            #pragma omp for nowait
+            #pragma omp for
             for (size_t b = 0; b < curr_batch_size; ++b) {
                 for (size_t k = 0; k < kernels.size(); ++k) {
                     float total_error = 0.f;
