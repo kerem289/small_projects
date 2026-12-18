@@ -123,7 +123,8 @@ int main() {
 
             softmax(layer3.output.data(), probs.data(), cur_batch, 10);
 
-            std::vector<float> error = merror(probs.data(), actual_data.data(), cur_batch * 10);
+            std::vector<float>error(cur_batch * 10);
+            merror(probs.data(), actual_data.data(), error.data(), cur_batch * 10);
 
             layer3.backwards(error.data(), true);
             layer2.backwards(layer3.delta0.data(), false);

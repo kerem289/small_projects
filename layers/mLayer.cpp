@@ -24,8 +24,10 @@ int main() {
     constexpr size_t height = 6;
     constexpr size_t depth = 2;
     constexpr size_t batch_size = 1;
+    constexpr size_t total_size = width * height * depth * batch_size;
+    float learning_rate = 0.0001;
     std::vector<float> input_data(width * height * depth, 1.f);
-    std::vector<size_t> result(width * height * depth, 0.5f);
+    std::vector<float> actual(width * height * depth, 0.5f);
     
     mLayer layer(kernels, depth, width, height, batch_size);
     // layer.setActivationFunction(ReLU);
@@ -33,10 +35,14 @@ int main() {
 
     for (int i = 0; i < 100; ++i) {
         layer.calculate(input_data, batch_size);
-        
+        std::vector<float> error(total_size);
+        merror(layer.output.data(), actual.data(), error.data(), total_size);
+        layer.backwards(error.data(), true);
+        layer.updateLayer(learning_rate);
+        std::cout << "starting " << i << "th operation" << "\n";
+        std::cout << layer.output[0] << " -- " << actual[0] << "\n";
+        std::cout << error[0] << "\n";
     }
-
-    
 
 
 
