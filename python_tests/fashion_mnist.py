@@ -35,7 +35,14 @@ class dataset(Dataset):
 
 class only_conv(nn.Module): # stuck at 92-93%
     """
-    cross entropy lead to 93% accuracy
+    epoch count = 5 + relu:
+    cross entropy - 92.8% accuracy
+    MSE - 92.5% accuracy
+
+    cross entropy + 5 epoch:
+    relu - 92.8%
+    LeakyReLU - 91.75%
+
     """
     def __init__(self):
         super().__init__()
@@ -49,7 +56,7 @@ class only_conv(nn.Module): # stuck at 92-93%
             nn.Conv2d(16, 32, kernel_size=3, padding=1), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
             nn.ReLU(),
-            nn.MaxPool2d(2, 2)                           # Out: 32 x 7 x 7
+            nn.MaxPool2d(2, 2),                           # Out: 32 x 7 x 7
         )
         
         self.classifier = nn.Sequential(
@@ -76,11 +83,11 @@ def test_only_conv(train_path, test_path):
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
 
     model = only_conv().to(device)
-    criterion = MSEmulti()
+    criterion = nn.CrossEntropyLoss()
 
     optimizer = optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
 
-    total_epochs = 5
+    total_epochs = 10
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
