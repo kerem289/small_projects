@@ -92,7 +92,6 @@ public:
         kernels.push_back(kernel);
     }
 
-    // is this correct???
     void calculate(std::vector<float>& input, size_t curr_batch) { // !! make sure image dimensionality matches
         if (curr_batch == 0 || curr_batch > batch_size) {
             throw std::invalid_argument("Invalid batch size in mConv::calculate");
@@ -204,9 +203,4 @@ public:
     void applyActivationDerivative() {
         activation_func_derivative(output.data(), activation_derivative.data(), curr_batch_size * in_size);
     }
-};
-
-class upConv {
-public:
-
 };

@@ -19,16 +19,28 @@
 
 int main() {
     std::vector<size_t> kernels = {2,2,3,3};
+    
     constexpr size_t width = 6;
     constexpr size_t height = 6;
     constexpr size_t depth = 2;
     constexpr size_t batch_size = 1;
     std::vector<float> input_data(width * height * depth, 1.f);
+    std::vector<size_t> result(width * height * depth, 0.5f);
     
     mLayer layer(kernels, depth, width, height, batch_size);
+    // layer.setActivationFunction(ReLU);
+    // layer.setActivationDerivative(deriv_ReLU);
 
-    layer.calculate(input_data, batch_size);
+    for (int i = 0; i < 100; ++i) {
+        layer.calculate(input_data, batch_size);
+        
+    }
 
+    
+
+
+
+    /*
     for (int i = 0; i < layer.kernels.size(); ++i) {
         for (int j = 0; j < layer.kernels[i].ker.size(); ++j) {
             if (j % (layer.kernels[i].width * layer.kernels[i].depth) == 0 && j != 0) {
@@ -51,7 +63,7 @@ int main() {
         std::cout << layer.output[i] << " ";
     }
     std::cout << "\n";
-
+    */
 
     return 0;
 }

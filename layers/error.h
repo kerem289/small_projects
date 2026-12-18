@@ -14,6 +14,16 @@ float MSE(const float* __restrict pred, const float* __restrict actual, size_t s
     return error;
 }
 
+float MSE_deriv(const float* __restrict pred, const float* __restrict actual, float* __restrict ret, size_t size) {
+    float sum = 0.0f;
+    double scale = 2.0 / static_cast<float>(size);
+
+    for (size_t i = 0; i < size; ++i) {
+        grad[i] = scale * (pred[i] - actual[i]);
+    }
+    return grad;
+}
+
 float cross_entropy(const float* __restrict probs, const float* __restrict actual, size_t size) {
     float loss = 0.f;
     for (size_t i = 0; i < size; ++i) {
