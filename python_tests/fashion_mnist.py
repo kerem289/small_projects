@@ -4,7 +4,9 @@ import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
 import pandas as pd
 import numpy as np
+from loss_func.loss1 import MSEmulti
 
+# python3 -m python_tests.fashion_mnist
 
 class dataset(Dataset):
     def __init__(self, csv_file, transform=None):
@@ -31,7 +33,10 @@ class dataset(Dataset):
             
         return image, label
 
-class only_conv(nn.Module):
+class only_conv(nn.Module): # stuck at 92-93%
+    """
+    cross entropy lead to 93% accuracy
+    """
     def __init__(self):
         super().__init__()
 
@@ -71,7 +76,7 @@ def test_only_conv(train_path, test_path):
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
 
     model = only_conv().to(device)
-    criterion = nn.CrossEntropyLoss()
+    criterion = MSEmulti()
 
     optimizer = optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
 
@@ -84,8 +89,8 @@ def test_only_conv(train_path, test_path):
         epochs=total_epochs
     )
 
-    print("\nStarting Training Pipeline")
-    
+    print("\nStarting Training")
+
     for epoch in range(1, total_epochs+1):
         model.train()
         running_loss = 0.0
@@ -115,10 +120,10 @@ def test_only_conv(train_path, test_path):
                 correct += (predicted == labels).sum().item()
                 
         accuracy = 100 * correct / total
-        print(f"Epoch [{epoch}/3] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
+        print(f"Epoch [{epoch}/{total_epochs}] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
     
 
 if __name__ == '__main__':
-    train_csv_path = '../dataset/mnist_train.csv'
-    test_csv_path = '../dataset/mnist_train.csv'
+    train_csv_path = 'dataset/fashion-mnist_train.csv'
+    test_csv_path = 'dataset/fashion-mnist_test.csv'
     test_only_conv(train_csv_path, test_csv_path)
