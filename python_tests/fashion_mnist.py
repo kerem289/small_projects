@@ -54,16 +54,16 @@ class only_conv(nn.Module): # stuck at 92-93%
         super().__init__()
 
         self.features = nn.Sequential(
+            
             nn.Conv2d(1, 16, kernel_size=3, padding=1),  # Out: 16 x 28 x 28
             nn.BatchNorm2d(16),
             nn.ReLU(),
+            
             #cosa(),
             nn.MaxPool2d(2, 2),                          # Out: 16 x 14 x 14
 
-            conv_add([2,2,7,7], 16), # accuracy stays at 91.5%
-            nn.BatchNorm2d(16),
-            nn.ReLU(),
-
+            # conv_add([2,2,7,7], 16), # accuracy stays at 91.5%
+            # nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, padding=1), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
             nn.ReLU(),
@@ -83,8 +83,47 @@ class only_conv(nn.Module): # stuck at 92-93%
         x = self.classifier(x)
         return x
 
+class extended_conv(nn.Module):
+    def __init__(self):
+        super().__init__()
 
-def test_only_conv(train_path, test_path):
+        self.conv1 = nn.Sequential(
+            nn.Conv2d(1, 16, kernel_size=3, padding=1), # Out: 16 x 28 x 28
+            nn.BatchNorm2d(16),
+            cosa(),
+            nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
+        )
+
+        self.conv2 = nn.Sequential(
+            nn.Conv2d(16, 32, kernel_size=3, padding=1), # Out: 32 x 14 x 14
+            nn.BatchNorm2d(32),
+            cosa(),
+            nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
+        )
+
+        self.conv3 = nn.Sequential(
+            nn.Conv2d(32, 64, kernel_size=3, padding=1), # Out: 32 x 7 x 7
+            nn.BatchNorm2d(64),
+            nn.ReLU(),
+        )
+
+        self.classifier = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(64 * 7 * 7, 64 * 2 * 2),
+            nn.ReLU(),
+            nn.Linear(64 * 2 * 2, 128),
+            nn.ReLU(),
+            nn.Linear(128, 10)
+        )
+
+    def forward(self, x):
+        x = self.conv1(x)
+        x = self.conv2(x)
+        x = self.conv3(x)
+        x = self.classifier(x)
+        return x
+
+def test(train_path, test_path):
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
 
@@ -94,12 +133,16 @@ def test_only_conv(train_path, test_path):
     train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True, num_workers=0)
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
 
-    model = only_conv().to(device)
+    model_only_conv = only_conv().to(device)
+    model_extended_conv = extended_conv().to(device)
+
+    model = model_extended_conv
+    
     criterion = nn.CrossEntropyLoss()
 
     optimizer = optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
 
-    total_epochs = 7
+    total_epochs = 20
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
@@ -145,4 +188,4 @@ def test_only_conv(train_path, test_path):
 if __name__ == '__main__':
     train_csv_path = 'dataset/fashion-mnist_train.csv'
     test_csv_path = 'dataset/fashion-mnist_test.csv'
-    test_only_conv(train_csv_path, test_csv_path)
+    test(train_csv_path, test_csv_path)
