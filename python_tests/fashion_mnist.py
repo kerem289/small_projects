@@ -11,7 +11,9 @@ import matplotlib.pyplot as plt
 
 
 """
-now, use matplotlib to simulate training and testing accuracy
+after plotting val and train loss, we see that it overfits. dropout improved model accuracy
+my own add_conv also improved accuracy and smoothened the val loss curve
+
 """
 
 # python3 -m python_tests.fashion_mnist
@@ -73,7 +75,6 @@ class only_conv(nn.Module): # stuck at 92-93%
         super().__init__()
 
         self.features = nn.Sequential(
-            
             nn.Conv2d(1, 16, kernel_size=3, padding=1),  # Out: 16 x 28 x 28
             nn.BatchNorm2d(16),
             nn.ReLU(),
@@ -107,11 +108,27 @@ class extended_conv(nn.Module):
         super().__init__()
 
         self.conv1 = nn.Sequential(
+            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
             nn.Conv2d(1, 16, kernel_size=3, padding=1), # Out: 16 x 28 x 28
             nn.BatchNorm2d(16),
             cosa(),
             nn.Dropout(0.1),
-            nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
+            nn.MaxPool2d(2,2), # Out: 16 x 14 x 14
+        )
+
+        self.skip1 = nn.Sequential(
+            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
+            nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=3), # Out: 32 x 10 x 10
+            nn.BatchNorm2d(32),
+            cosa(),
+            nn.Dropout(0.2),
+        )
+
+        self.skip2 = nn.Sequential(
+            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
+            nn.AvgPool2d(4, 4), # Out: 1 x 7 x 7
+            nn.Conv2d(1, 32, kernel_size=1, bias=False), # Out: 32 x 7 x 7
+            nn.BatchNorm2d(32),
         )
 
         self.conv2 = nn.Sequential(
@@ -126,7 +143,7 @@ class extended_conv(nn.Module):
             nn.Conv2d(32, 64, kernel_size=3, padding=1), # Out: 32 x 7 x 7
             nn.BatchNorm2d(64),
             nn.ReLU(),
-            nn.Dropout(0.1),
+            nn.Dropout(0.2),
         )
 
         self.classifier = nn.Sequential(
@@ -139,8 +156,11 @@ class extended_conv(nn.Module):
         )
 
     def forward(self, x):
+        x_skip1 = self.skip1(x)
+        x_skip2 = self.skip2(x)
         x = self.conv1(x)
         x = self.conv2(x)
+        x = x + F.interpolate(x_skip1, size=x.shape[2:], mode='bilinear') + x_skip2 # did not change anything in terms of loss
         x = self.conv3(x)
         x = self.classifier(x)
         return x
@@ -162,9 +182,9 @@ def test(train_path, test_path):
     
     criterion = nn.CrossEntropyLoss()
 
-    optimizer = optim.AdamW(model.parameters(), lr=5e-3, weight_decay=1e-1)
+    optimizer = optim.AdamW(model.parameters(), lr=5e-3, weight_decay=5e-2)
 
-    total_epochs = 18
+    total_epochs = 20
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
