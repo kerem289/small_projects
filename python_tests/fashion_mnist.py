@@ -7,8 +7,27 @@ import numpy as np
 from loss_func.loss1 import *
 from my_layers.conv_add import *
 from act_func.act1 import *
+import matplotlib.pyplot as plt
+
+
+"""
+now, use matplotlib to simulate training and testing accuracy
+"""
 
 # python3 -m python_tests.fashion_mnist
+
+class FastDataset:
+    def __init__(self, csv_file, device):
+        df = pd.read_csv(csv_file)
+        labels = df.iloc[:, 0].values.astype(np.int64)
+        images = df.iloc[:, 1:].values.reshape(-1, 1, 28, 28).astype(np.float32) / 255.0
+
+        # Move to GPU once at startup (~188 MB for train, ~31 MB for test)
+        self.images = torch.from_numpy(images).to(device)
+        self.labels = torch.from_numpy(labels).to(device)
+
+    def __len__(self):
+        return len(self.labels)
 
 class dataset(Dataset):
     def __init__(self, csv_file, transform=None):
@@ -91,6 +110,7 @@ class extended_conv(nn.Module):
             nn.Conv2d(1, 16, kernel_size=3, padding=1), # Out: 16 x 28 x 28
             nn.BatchNorm2d(16),
             cosa(),
+            nn.Dropout(0.1),
             nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
         )
 
@@ -98,6 +118,7 @@ class extended_conv(nn.Module):
             nn.Conv2d(16, 32, kernel_size=3, padding=1), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
             cosa(),
+            nn.Dropout(0.2),
             nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
         )
 
@@ -105,6 +126,7 @@ class extended_conv(nn.Module):
             nn.Conv2d(32, 64, kernel_size=3, padding=1), # Out: 32 x 7 x 7
             nn.BatchNorm2d(64),
             nn.ReLU(),
+            nn.Dropout(0.1),
         )
 
         self.classifier = nn.Sequential(
@@ -130,7 +152,7 @@ def test(train_path, test_path):
     train_dataset = dataset(train_path)
     test_dataset = dataset(test_path)
 
-    train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True, num_workers=0)
+    train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True,num_workers=4, pin_memory=True, persistent_workers=True)
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
 
     model_only_conv = only_conv().to(device)
@@ -140,9 +162,9 @@ def test(train_path, test_path):
     
     criterion = nn.CrossEntropyLoss()
 
-    optimizer = optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
+    optimizer = optim.AdamW(model.parameters(), lr=5e-3, weight_decay=1e-1)
 
-    total_epochs = 20
+    total_epochs = 18
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
@@ -151,9 +173,14 @@ def test(train_path, test_path):
         epochs=total_epochs
     )
 
+    xpoints = []
+    training_loss_points = []
+    validation_loss_points = []
+
     print("\nStarting Training")
 
     for epoch in range(1, total_epochs+1):
+        xpoints.append(epoch)
         model.train()
         running_loss = 0.0
         for images, labels in train_loader:
@@ -165,14 +192,15 @@ def test(train_path, test_path):
             loss.backward()
             optimizer.step()
             scheduler.step()
+            running_loss += loss.detach() * images.size(0)
             
-            running_loss += loss.item() * images.size(0)
-            
-        epoch_loss = running_loss / len(train_dataset)
+        epoch_loss = running_loss.item() / len(train_dataset)
+        training_loss_points.append(epoch_loss)
         
         model.eval()
         correct = 0
         total = 0
+        running_validation_loss = 0.0
         with torch.no_grad():
             for images, labels in test_loader:
                 images, labels = images.to(device), labels.to(device)
@@ -180,10 +208,20 @@ def test(train_path, test_path):
                 _, predicted = torch.max(outputs.data, 1)
                 total += labels.size(0)
                 correct += (predicted == labels).sum().item()
+                loss = criterion(outputs, labels)
+                running_validation_loss += loss.detach() * images.size(0)
                 
         accuracy = 100 * correct / total
+        e_l = running_validation_loss.item() / len(test_dataset)
+        validation_loss_points.append(e_l)
         print(f"Epoch [{epoch}/{total_epochs}] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
+
+
     
+    plt.plot(xpoints, training_loss_points, color='green')
+    plt.plot(xpoints, validation_loss_points, color='blue')
+    plt.show()
+
 
 if __name__ == '__main__':
     train_csv_path = 'dataset/fashion-mnist_train.csv'
