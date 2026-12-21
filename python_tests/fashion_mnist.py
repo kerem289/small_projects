@@ -156,7 +156,7 @@ class extended_conv(nn.Module):
         x = self.classifier(x)
         return x
 
-class stride_conv(nn.Module):
+class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
     def __init__(self):
         super().__init__()
         # input: 1 x 28 x 28
@@ -164,16 +164,11 @@ class stride_conv(nn.Module):
             conv_add([2,2,4,4,7,7], 1)
         )
 
-        self.skip1 = nn.Sequential(
-            nn.Conv2d(1, 32, kernel_size=1, stride=4, bias=False),
-            nn.BatchNorm2d(32)
-        )
-
         self.conv1 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=1), # Out: 32 x 28 x 28
             nn.BatchNorm2d(32),
             cosa(),
-            nn.Dropout2d(0.2),
+            #nn.Dropout2d(0.2),
             nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
         )
 
@@ -181,22 +176,15 @@ class stride_conv(nn.Module):
             nn.Conv2d(1, 32, kernel_size=4, padding=1, stride=2), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
             cosa(),
-            nn.Dropout2d(0.2),
+            #nn.Dropout2d(0.2),
             # nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
-        )
-
-        self.conv3 = nn.Sequential(
-            nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=3), # Out: 32 x 9 x 9
-            nn.BatchNorm2d(32),
-            cosa(),
-            nn.Dropout2d(0.2),
         )
 
         self.feature11 = nn.Sequential(
             nn.AvgPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.LeakyReLU(),
+            nn.ReLU(),
             nn.Dropout2d(0.2)
         )
 
@@ -204,10 +192,28 @@ class stride_conv(nn.Module):
             nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.LeakyReLU(),
+            nn.ReLU(),
             nn.Dropout2d(0.2)
         )
 
+        self.last_conv = nn.Sequential(
+            nn.Conv2d(64, 16, kernel_size=3, padding=1, stride=1), # Out: 16 x 7 x 7
+            nn.BatchNorm2d(16),
+            nn.ReLU(),
+            nn.Dropout2d(0.2)
+        )
+
+        self.classifier = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(16 * 7 * 7, 16 * 2 * 2),
+            nn.ReLU(),
+            nn.Linear(16 * 2 * 2, 256),
+            nn.ReLU(),
+            nn.Dropout(0.2),
+            nn.Linear(256, 10)
+        )
+
+        """
         self.classifier = nn.Sequential(
             nn.Flatten(),
             nn.Linear(64 * 7 * 7, 64 * 2 * 2),
@@ -215,18 +221,84 @@ class stride_conv(nn.Module):
             #nn.Linear(64 * 2 * 2, 128),
             #nn.ReLU(),
             nn.Linear(64 * 2 * 2, 10),
-            #nn.Softmax(dim=0)
+            #nn.Softmax(dim=1)
+        )
+        """
+
+    def forward(self, x):
+        x = self.rescale(x)
+        x1 = self.conv1(x)
+        x2 = self.conv2(x)
+        x = x1 + x2
+        x11 = self.feature11(x)
+        x22 = self.feature12(x)
+        x = x11 + x22
+        x = self.last_conv(x)
+        x = self.classifier(x)
+        return x
+
+
+class extra_conv(nn.Module):
+    def __init__(self):
+        super().__init__()
+        # input: 1 x 28 x 28
+        self.rescale = nn.Sequential(
+            conv_add([2,2,4,4,7,7], 1)
+        )
+
+        self.conv1 = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=1), # Out: 32 x 28 x 28
+            nn.BatchNorm2d(32),
+            cosa(),
+            #nn.Dropout2d(0.2),
+            nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
+        )
+
+        self.conv2 = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=4, padding=1, stride=2), # Out: 32 x 14 x 14
+            nn.BatchNorm2d(32),
+            cosa(),
+            #nn.Dropout2d(0.2),
+            # nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
+        )
+
+        self.rescale2 = nn.Sequential(
+            conv_add([2,2,7,7], 32)
+        )
+
+        self.feature11 = nn.Sequential(
+            nn.AvgPool2d(2,2), # Out: 32 x 7 x 7
+            nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
+            nn.BatchNorm2d(64),
+            nn.ReLU(),
+            nn.Dropout2d(0.2)
+        )
+
+        self.feature12 = nn.Sequential(
+            nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
+            nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
+            nn.BatchNorm2d(64),
+            nn.ReLU(),
+            nn.Dropout2d(0.2)
+        )
+
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1), # Out: 64 x m x m  this solves the memorization issue
+            nn.Flatten(),            # Out: 64 * m * m
+            # nn.Dropout(0.2),
+            nn.Linear(64, 10)
         )
 
     def forward(self, x):
         x = self.rescale(x)
         x1 = self.conv1(x)
         x2 = self.conv2(x)
-        x3 = self.conv3(x)
-        x = x1 + x2 + F.interpolate(x3, [14, 14], mode='bilinear')
+        x = x1 + x2
+        x = self.rescale2(x)
         x11 = self.feature11(x)
         x22 = self.feature12(x)
         x = x11 + x22
+        
         x = self.classifier(x)
         return x
 
@@ -234,7 +306,11 @@ class stride_conv(nn.Module):
 def test(train_path, test_path):
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
-    train_transform = transforms.RandomHorizontalFlip(p=0.5)
+    train_transform = transforms.Compose([
+        transforms.RandomHorizontalFlip(p=0.5),
+        transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
+        transforms.RandomErasing(p=0.25, scale=(0.02, 0.15)),
+    ])
 
     train_dataset = dataset(train_path, transform=train_transform)
     test_dataset = dataset(test_path)
@@ -245,18 +321,18 @@ def test(train_path, test_path):
     #model_only_conv = only_conv().to(device)
     #model_extended_conv = extended_conv().to(device)
     model_different_stride = stride_conv().to(device)
-
+    #model_extra_conv = extra_conv().to(device)
     model = model_different_stride
     
     criterion = nn.CrossEntropyLoss()
 
-    optimizer = optim.AdamW(model.parameters(), lr=5e-3, weight_decay=5e-2)
+    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=1e-2)
 
-    total_epochs = 20
+    total_epochs = 100
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
-        max_lr=1e-2, 
+        max_lr=6e-3, 
         steps_per_epoch=len(train_loader), 
         epochs=total_epochs
     )
