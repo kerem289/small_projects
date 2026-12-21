@@ -8,6 +8,7 @@ from loss_func.loss1 import *
 from my_layers.conv_add import *
 from act_func.act1 import *
 import matplotlib.pyplot as plt
+from torchvision import transforms
 
 
 """
@@ -103,29 +104,22 @@ class only_conv(nn.Module): # stuck at 92-93%
         x = self.classifier(x)
         return x
 
+# (in - kernel + 2 * padding) / stride + 1
 class extended_conv(nn.Module):
     def __init__(self):
         super().__init__()
 
         self.conv1 = nn.Sequential(
-            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
+            conv_add([2,2,4,4,7,7], 1), # smoothens validation loss and has less bumps
             nn.Conv2d(1, 16, kernel_size=3, padding=1), # Out: 16 x 28 x 28
             nn.BatchNorm2d(16),
             cosa(),
-            nn.Dropout(0.1),
+            nn.Dropout(0.2),
             nn.MaxPool2d(2,2), # Out: 16 x 14 x 14
         )
 
-        self.skip1 = nn.Sequential(
-            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
-            nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=3), # Out: 32 x 10 x 10
-            nn.BatchNorm2d(32),
-            cosa(),
-            nn.Dropout(0.2),
-        )
 
-        self.skip2 = nn.Sequential(
-            conv_add([2,2,7,7], 1), # smoothens validation loss and has less bumps
+        self.skip1 = nn.Sequential(
             nn.AvgPool2d(4, 4), # Out: 1 x 7 x 7
             nn.Conv2d(1, 32, kernel_size=1, bias=False), # Out: 32 x 7 x 7
             nn.BatchNorm2d(32),
@@ -142,7 +136,7 @@ class extended_conv(nn.Module):
         self.conv3 = nn.Sequential(
             nn.Conv2d(32, 64, kernel_size=3, padding=1), # Out: 32 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
+            cosa(),
             nn.Dropout(0.2),
         )
 
@@ -150,17 +144,16 @@ class extended_conv(nn.Module):
             nn.Flatten(),
             nn.Linear(64 * 7 * 7, 64 * 2 * 2),
             nn.ReLU(),
-            nn.Linear(64 * 2 * 2, 128),
-            nn.ReLU(),
-            nn.Linear(128, 10)
+            #nn.Linear(64 * 2 * 2, 128),
+            #nn.ReLU(),
+            nn.Linear(64 * 2 * 2, 10)
         )
 
     def forward(self, x):
         x_skip1 = self.skip1(x)
-        x_skip2 = self.skip2(x)
         x = self.conv1(x)
         x = self.conv2(x)
-        x = x + F.interpolate(x_skip1, size=x.shape[2:], mode='bilinear') + x_skip2 # did not change anything in terms of loss
+        x = x  + x_skip1 # did not change anything in terms of loss
         x = self.conv3(x)
         x = self.classifier(x)
         return x
@@ -168,8 +161,9 @@ class extended_conv(nn.Module):
 def test(train_path, test_path):
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
+    train_transform = transforms.RandomHorizontalFlip(p=0.5)
 
-    train_dataset = dataset(train_path)
+    train_dataset = dataset(train_path, transform=train_transform)
     test_dataset = dataset(test_path)
 
     train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True,num_workers=4, pin_memory=True, persistent_workers=True)

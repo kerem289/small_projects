@@ -26,7 +26,7 @@ class conv_add(nn.Module):
             reps_x = math.ceil(w / ker.shape[3])
             tiled = ker.repeat(1, 1, reps_y, reps_x)[:, :, :h, :w]
             out = out + x * tiled + bias
-        return out
+        return out # or x + out
 
 
 def test_library():
@@ -54,7 +54,7 @@ def test_library():
         for b in model.biases:
             b.fill_(1.0)
     x_math = torch.arange(1, channels * h * w + 1, dtype=torch.float32, device=device).reshape(1, channels, h, w)
-    expected = x_math * 4.0 + 2.0
+    expected = x_math * 4.0 + 2.0 # expected = x_math * 5.0 + 2.0 # 
     assert torch.allclose(model(x_math), expected)
     print(f"2 - Exact math test {PASSED}")
 
