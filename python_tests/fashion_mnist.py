@@ -156,7 +156,7 @@ class extended_conv(nn.Module):
         x = self.classifier(x)
         return x
 
-class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
+class stride_conv(nn.Module): # works pretty good, first time seeing above 94%
     def __init__(self):
         super().__init__()
         # input: 1 x 28 x 28
@@ -167,7 +167,7 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
         self.conv1 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=1), # Out: 32 x 28 x 28
             nn.BatchNorm2d(32),
-            cosa(),
+            nn.ReLU(),
             #nn.Dropout2d(0.2),
             nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
         )
@@ -175,16 +175,15 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
         self.conv2 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=4, padding=1, stride=2), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
-            cosa(),
-            #nn.Dropout2d(0.2),
-            # nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
+            nn.ReLU(),
         )
+
 
         self.feature11 = nn.Sequential(
             nn.AvgPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
+            cosa(),
             nn.Dropout2d(0.2)
         )
 
@@ -192,38 +191,52 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
             nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
+            cosa(),
             nn.Dropout2d(0.2)
+        )
+
+        self.feature13 = nn.Sequential(
+            nn.Conv2d(32, 64, kernel_size=4, padding=1, stride=2), # 64 x 7 x 7
+            nn.BatchNorm2d(64),
+            cosa(),
+            nn.Dropout2d(0.2)
+        )
+
+        self.feature2 = nn.Sequential(
+            nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1), # Out: 128 x 7 x 7
+            nn.BatchNorm2d(128),
+            nn.Dropout2d(0.2),
+            nn.ReLU(),
+            nn.Conv2d(128, 64, kernel_size=3, padding=1, stride=1), # 64 x 7 x 7
+            nn.BatchNorm2d(64)
         )
 
         self.last_conv = nn.Sequential(
-            nn.Conv2d(64, 16, kernel_size=3, padding=1, stride=1), # Out: 16 x 7 x 7
+            nn.Conv2d(64, 32, kernel_size=3, padding=1, stride=1), # 32 x 7 x 7
+            nn.BatchNorm2d(32),
+            nn.ReLU(),
+            nn.Conv2d(32, 16, kernel_size=3, padding=1, stride=1), # Out: 16 x 7 x 7
             nn.BatchNorm2d(16),
             nn.ReLU(),
-            nn.Dropout2d(0.2)
         )
-
+        """
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(2),
+            nn.Flatten(),
+            nn.Linear(64, 10)
+        )
+        """
         self.classifier = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(16 * 7 * 7, 16 * 2 * 2),
-            nn.ReLU(),
-            nn.Linear(16 * 2 * 2, 256),
+            nn.Linear(784, 256),
             nn.ReLU(),
             nn.Dropout(0.2),
-            nn.Linear(256, 10)
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.Linear(128, 10)
         )
 
-        """
-        self.classifier = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(64 * 7 * 7, 64 * 2 * 2),
-            nn.ReLU(),
-            #nn.Linear(64 * 2 * 2, 128),
-            #nn.ReLU(),
-            nn.Linear(64 * 2 * 2, 10),
-            #nn.Softmax(dim=1)
-        )
-        """
+        self.relu = nn.ReLU()
 
     def forward(self, x):
         x = self.rescale(x)
@@ -232,7 +245,9 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 93.5%
         x = x1 + x2
         x11 = self.feature11(x)
         x22 = self.feature12(x)
-        x = x11 + x22
+        x33 = self.feature13(x)
+        x = x11 + x22 + x33
+        x = self.relu(self.feature2(x) + x)
         x = self.last_conv(x)
         x = self.classifier(x)
         return x
@@ -308,8 +323,8 @@ def test(train_path, test_path):
     print(device)
     train_transform = transforms.Compose([
         transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
-        transforms.RandomErasing(p=0.25, scale=(0.02, 0.15)),
+        transforms.RandomAffine(degrees=8, translate=(0.08, 0.08), scale=(0.95, 1.05)),
+        transforms.RandomErasing(p=0.3, scale=(0.02, 0.15)),
     ])
 
     train_dataset = dataset(train_path, transform=train_transform)
@@ -326,13 +341,13 @@ def test(train_path, test_path):
     
     criterion = nn.CrossEntropyLoss()
 
-    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=1e-2)
+    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
 
-    total_epochs = 100
+    total_epochs = 125
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
-        max_lr=6e-3, 
+        max_lr=3e-3,
         steps_per_epoch=len(train_loader), 
         epochs=total_epochs
     )
@@ -380,10 +395,14 @@ def test(train_path, test_path):
         validation_loss_points.append(e_l)
         print(f"Epoch [{epoch}/{total_epochs}] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
 
+        if accuracy > 95.5:
+            torch.save(model.state_dict(), "model_weights.pth")
+
 
     
     plt.plot(xpoints, training_loss_points, color='green')
     plt.plot(xpoints, validation_loss_points, color='blue')
+    plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
     plt.show()
 
 
