@@ -10,13 +10,56 @@ from my_layers.conv_add import *
 from act_func.act1 import *
 import matplotlib.pyplot as plt
 from torchvision import transforms
-
+from torchinfo import summary
+from pyvis.network import Network
 
 """
 after plotting val and train loss, we see that it overfits. dropout improved model accuracy
 my own add_conv also improved accuracy and smoothened the val loss curve
-
 """
+
+
+def visualize_classifier_graph(model, threshold=0.15, output_html="classifier_neurons.html"):
+    """
+    Draws every neuron in stride_conv.classifier (180 -> 80 -> 10)
+    and shows connections with |weight| > threshold.
+    """
+    # Extract linear layers from self.classifier
+    # classifier indices: [3] is Linear(180, 80), [5] is Linear(80, 10)
+    fc1_w = model.classifier[3].weight.detach().cpu().numpy()  # shape: (80, 180)
+    fc2_w = model.classifier[5].weight.detach().cpu().numpy()  # shape: (10, 80)
+
+    net = Network(height="900px", width="100%", bgcolor="#111111", font_color="white", directed=True)
+    net.toggle_physics(False)  # Keep layers neatly aligned vertically
+
+    # Add nodes with fixed x, y positions per layer
+    for i in range(180):
+        net.add_node(f"in_{i}", label=f"In {i}", x=0, y=i * 15, size=6, color="#4fc3f7")
+    for j in range(80):
+        net.add_node(f"hid_{j}", label=f"H {j}", x=600, y=j * 33, size=10, color="#ffb74d")
+    for k in range(10):
+        net.add_node(f"out_{k}", label=f"Class {k}", x=1200, y=k * 250 + 200, size=18, color="#81c784")
+
+    # Add edges for FC1 (180 -> 80)
+    for j in range(80):
+        for i in range(180):
+            w = float(fc1_w[j, i])
+            if abs(w) >= threshold:
+                color = "#00e676" if w > 0 else "#ff5252"  # Green = positive, Red = negative
+                net.add_edge(f"in_{i}", f"hid_{j}", value=abs(w), color=color,
+                             title=f"in_{i} → hid_{j} | weight: {w:.4f}")
+
+    # Add edges for FC2 (80 -> 10)
+    for k in range(10):
+        for j in range(80):
+            w = float(fc2_w[k, j])
+            if abs(w) >= threshold:
+                color = "#00e676" if w > 0 else "#ff5252"
+                net.add_edge(f"hid_{j}", f"out_{k}", value=abs(w), color=color,
+                             title=f"hid_{j} → Class {k} | weight: {w:.4f}")
+
+    net.write_html(output_html)
+    print(f"Saved interactive graph to {output_html} (open in Firefox/Chrome)")
 
 # python3 -m python_tests.fashion_mnist
 
@@ -156,74 +199,95 @@ class extended_conv(nn.Module):
         x = self.classifier(x)
         return x
 
-class stride_conv(nn.Module): # works pretty good, first time seeing above 94.9%
+class stride_conv(nn.Module): # works pretty good, first time seeing above 95% accuracy
     """
-    no cosa + 2 rescale -> 94.6%
-    no cosa + 0 rescale -> 
+    516,050 parameters
+    THESE ARE TRUE FOR A SPECIFIC MODEL THAT WAS CHANGED LATER FOR A BETTER ONE
+    no cosa + 2 rescale -> 94.6% (less overfitting, good model)
+    no cosa + 0 rescale -> 94.7% (less overfitting, good model)
+    cosa + LeakyRelu + 0 rescale -> 94.8%  (caused overfitting, better model though)
+    cosa + relu + 2 rescale -> 94.7% (less overfitting, good model)
+
+
+    !!! this is important
+    !!! setting groups = 2 on one conv layer greatly increased accuracy and decreased overfitting
+    !!! current one is the best one I have prduced (spent 3 days experimenting with various models)
     """
     def __init__(self):
         super().__init__()
         # input: 1 x 28 x 28
-
+        """
+        self.rescale = nn.Sequential(
+            conv_add([4,4,7,7,2,7,7,2], 1)
+        )
+        """
         self.conv1 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=1), # Out: 32 x 28 x 28
             nn.BatchNorm2d(32),
-            nn.ReLU(),
+            #nn.ReLU(),
+            cosa(),
             nn.MaxPool2d(2,2), # Out: 32 x 14 x 14
         )
 
         self.conv2 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=4, padding=1, stride=2), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
-            nn.ReLU(),
+            #nn.ReLU(),
+            cosa(),
         )
-
+        """
+        self.rescale2 = nn.Sequential(
+            conv_add([2,2,7,7,2,7,7,2], 32)
+        )
+        """
         self.feature11 = nn.Sequential(
             nn.AvgPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
-            nn.Dropout2d(0.2)
+            #nn.ReLU(),
+            cosa(),
+            #nn.Dropout2d(0.2)
         )
 
         self.feature12 = nn.Sequential(
             nn.MaxPool2d(2,2), # Out: 32 x 7 x 7
             nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1), # Out: 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
-            nn.Dropout2d(0.2)
+            #nn.ReLU(),
+            cosa(),
+            #nn.Dropout2d(0.2)
         )
 
         self.feature13 = nn.Sequential(
             nn.Conv2d(32, 64, kernel_size=4, padding=1, stride=2), # 64 x 7 x 7
             nn.BatchNorm2d(64),
-            nn.ReLU(),
-            nn.Dropout2d(0.2)
+            nn.LeakyReLU(),
+            #nn.Dropout2d(0.2)
         )
 
         self.feature2 = nn.Sequential(
             nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1), # Out: 128 x 7 x 7
             nn.BatchNorm2d(128),
-            nn.ReLU(),
-            nn.Conv2d(128, 64, kernel_size=3, padding=1, stride=1), # 64 x 7 x 7
+            nn.LeakyReLU(),
+            nn.Conv2d(128, 64, kernel_size=3, padding=1, stride=1, groups=2), # 64 x 7 x 7
             nn.BatchNorm2d(64)
         )
 
         self.last_conv = nn.Sequential(
             nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1, bias=False), # 128 x 7 x 7
             nn.BatchNorm2d(128),
-            nn.ReLU(),
-            nn.Dropout2d(0.18),
+            nn.LeakyReLU(),
+            nn.Dropout2d(0.2),
             nn.Conv2d(128, 180, kernel_size=3, padding=1, stride=1), # Out: 128 x 7 x 7
-            nn.ReLU(),
+            nn.LeakyReLU(),
         )
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),
             nn.Flatten(),
-            nn.Dropout(0.15),
+            nn.Dropout(0.2),
             nn.Linear(180, 80),
-            nn.ReLU(),
+            nn.LeakyReLU(),
             nn.Linear(80, 10)
         )
 
@@ -326,8 +390,8 @@ def test(train_path, test_path):
     print(device)
     train_transform = transforms.Compose([
         transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomAffine(degrees=8, translate=(0.08, 0.08), scale=(0.95, 1.05)),
-        transforms.RandomErasing(p=0.3, scale=(0.02, 0.15)),
+        transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
+        transforms.RandomErasing(p=0.4, scale=(0.02, 0.2)),
     ])
 
     train_dataset = dataset(train_path, transform=train_transform)
@@ -403,25 +467,29 @@ def test(train_path, test_path):
             break
     
     #torch.save(model.state_dict(), "model_weights.pth")
+
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
     print(f"Total parameters: {total_params:,}")
     print(f"Trainable parameters: {trainable_params:,}")
 
-    dummy_input = torch.randn(1, 3, 28, 28)  # match your model's input shape
+    dummy_input = torch.randn(1, 1, 28, 28, device=device)  # match your model's input shape
     torch.onnx.export(model, dummy_input, "model.onnx")
     # netron model.onnx
     # then open http://localhost:8080
 
+    summary(model, input_size=(1, 1, 28, 28))
+
     # model.load_state_dict(torch.load("model.pth", weights_only=True))
 
-
-    
     plt.plot(xpoints, training_loss_points, color='green')
     plt.plot(xpoints, validation_loss_points, color='blue')
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
     plt.show()
+
+
+    visualize_classifier_graph(model)
 
 
 if __name__ == '__main__':

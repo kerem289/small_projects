@@ -26,7 +26,7 @@ class conv_add(nn.Module):
             reps_x = math.ceil(w / ker.shape[3])
             tiled = ker.repeat(1, 1, reps_y, reps_x)[:, :, :h, :w]
             out = out + x * tiled + bias
-        return out + x # or x + out
+        return out + x # or out
 
 
 def test_library():
