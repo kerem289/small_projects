@@ -407,7 +407,6 @@ def test(train_path, test_path):
     model = model_different_stride
     
     criterion = nn.CrossEntropyLoss()
-
     optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
 
     total_epochs = 125
