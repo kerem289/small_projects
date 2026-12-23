@@ -156,13 +156,14 @@ class extended_conv(nn.Module):
         x = self.classifier(x)
         return x
 
-class stride_conv(nn.Module): # works pretty good, first time seeing above 94.7%
+class stride_conv(nn.Module): # works pretty good, first time seeing above 94.9%
+    """
+    no cosa + 2 rescale -> 94.6%
+    no cosa + 0 rescale -> 
+    """
     def __init__(self):
         super().__init__()
         # input: 1 x 28 x 28
-        self.rescale = nn.Sequential(
-            conv_add([2,2,4,4,7,7,2,7,7,2], 1)
-        )
 
         self.conv1 = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1, stride=1), # Out: 32 x 28 x 28
@@ -175,10 +176,6 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 94.7%
             nn.Conv2d(1, 32, kernel_size=4, padding=1, stride=2), # Out: 32 x 14 x 14
             nn.BatchNorm2d(32),
             nn.ReLU(),
-        )
-
-        self.rescale2 = nn.Sequential(
-            conv_add([2,2,7,7,2,7,7,2], 32)
         )
 
         self.feature11 = nn.Sequential(
@@ -216,18 +213,18 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 94.7%
             nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1, bias=False), # 128 x 7 x 7
             nn.BatchNorm2d(128),
             nn.ReLU(),
-            nn.Dropout2d(0.2),
-            nn.Conv2d(128, 128, kernel_size=3, padding=1, stride=1), # Out: 128 x 7 x 7
+            nn.Dropout2d(0.18),
+            nn.Conv2d(128, 180, kernel_size=3, padding=1, stride=1), # Out: 128 x 7 x 7
             nn.ReLU(),
         )
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),
             nn.Flatten(),
-            nn.Dropout(0.1),
-            nn.Linear(128, 64),
+            nn.Dropout(0.15),
+            nn.Linear(180, 80),
             nn.ReLU(),
-            nn.Linear(64, 10)
+            nn.Linear(80, 10)
         )
 
         """
@@ -244,11 +241,11 @@ class stride_conv(nn.Module): # works pretty good, first time seeing above 94.7%
         self.relu = nn.ReLU()
 
     def forward(self, x):
-        x = self.rescale(x)
+        #x = self.rescale(x)
         x1 = self.conv1(x)
         x2 = self.conv2(x)
         x = x1 + x2
-        x = self.rescale2(x)
+        #x = self.rescale2(x)
         x11 = self.feature11(x)
         x22 = self.feature12(x)
         x33 = self.feature13(x)
@@ -349,7 +346,7 @@ def test(train_path, test_path):
 
     optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
 
-    total_epochs = 145
+    total_epochs = 125
     
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
@@ -404,6 +401,21 @@ def test(train_path, test_path):
         if accuracy > 95:
             torch.save(model.state_dict(), "model_weights.pth")
             break
+    
+    #torch.save(model.state_dict(), "model_weights.pth")
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
+
+    dummy_input = torch.randn(1, 3, 28, 28)  # match your model's input shape
+    torch.onnx.export(model, dummy_input, "model.onnx")
+    # netron model.onnx
+    # then open http://localhost:8080
+
+    # model.load_state_dict(torch.load("model.pth", weights_only=True))
+
 
     
     plt.plot(xpoints, training_loss_points, color='green')
