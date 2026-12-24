@@ -7,11 +7,18 @@ from loss_func.loss1 import *
 from my_layers.conv_add import *
 from act_func.act1 import *
 import matplotlib.pyplot as plt
-from torchvision import transforms
 from torchvision.datasets import ImageFolder
 from tqdm import tqdm
 import math
 from my_layers.split_conv import *
+from torchvision.transforms import v2 as transforms
+import kornia.augmentation as K
+from functools import partial
+from my_layers.res_block import *
+from torchinfo import summary
+
+
+# block = ResBlock(64, 64, act_func=partial(nn.ReLU, inplace=True))
 
 def pack_dataset(root_dir, out_path):
 
@@ -31,73 +38,145 @@ def pack_dataset(root_dir, out_path):
 
     torch.save({"images": images, "labels": labels, "classes": dataset.classes}, out_path)
 
-class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS
+class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
     def __init__(self):
         super().__init__()
 
-        self.conv1 = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=3, padding=1, stride=1, bias=False), # Out: 32 x 32 x 32
-            nn.BatchNorm2d(32),
-            cosa(),
+        self.conv0 = nn.Sequential(
+            nn.Conv2d(3, 8, kernel_size=3, padding=1, stride=1, bias=False), # Out: 8 x 32 x 32
+            nn.BatchNorm2d(16),
+            nn.ReLU()
+        )
+
+        self.conv11 = nn.Sequential(
+            nn.Conv2d(8, 16, kernel_size=3, padding=1, stride=1, bias=False), # Out: 16 x 32 x 32
+            nn.BatchNorm2d(16),
+            #cosa(),
+            nn.ReLU(),
             nn.MaxPool2d(2,2) # Out: 32 x 16 x 16
         )
 
-        self.conv2 = nn.Sequential(
-            nn.Conv2d(32, 64, kernel_size=5, padding=0, stride=1, bias=False), # Out: 32 x 12 x 12
-            nn.BatchNorm2d(64),
-            cosa(),
-            conv_add([2,2,3,3], 64), # for rescaling
+        self.conv12 = nn.Sequential(
+            nn.Conv2d(8, 16, kernel_size=4, padding=1, stride=2, bias=False), # Out: 16 x 16 x 16
+            nn.BatchNorm2d(16),
+            #cosa()
+            nn.ReLU()
+        )
+
+        self.conv13 = nn.Sequential(
+            nn.Conv2d(8, 16, kernel_size=3, padding=1, stride=2, bias=False), # Out: 16 x 16 x 16
+            nn.BatchNorm2d(16),
+            nn.ReLU()
+        )
+
+        """
+        self.conv13 = nn.Sequential(
+            nn.Conv2d(8, 16, kernel_size=3, padding=1, stride=1, bias=False), # Out: 16 x 32 x 32
+            nn.BatchNorm2d(16),
+            #cosa(),
+            nn.ReLU(),
+            nn.AvgPool2d(2,2) # Out : 16 x 16 x 16
+        )
+        """
+
+        self.res2 = nn.Sequential(
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True))
+        )
+
+        self.conv21 = nn.Sequential(
+            nn.Conv2d(16, 32, kernel_size=5, padding=0, stride=1, bias=False), # Out: 32 x 12 x 12
+            nn.BatchNorm2d(32),
+            #cosa(),
+            nn.ReLU(),
+            # conv_add([2,2,3,3], 32), # for rescaling
+        )
+
+        self.conv22 = nn.Sequential(
+            nn.Conv2d(16, 24, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.BatchNorm2d(24),
+            nn.ReLU(),
+            nn.Conv2d(24, 32, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.BatchNorm2d(32),
+            nn.ReLU()
+        )
+
+        self.conv23 = nn.Sequential(
+            nn.Conv2d(16, 24, kernel_size=4, padding=1, stride=1, bias=False), # Out: 24 x 15 x 15
+            nn.BatchNorm2d(24),
+            nn.ReLU(),
+            nn.Conv2d(24, 32, kernel_size=4, padding=0, stride=1, bias=False), # Out: 32 x 12 x 12
+            nn.BatchNorm2d(32),
+            nn.ReLU()
         )
 
         self.conv3 = nn.Sequential(
-            SplitConvBlock(64, 64), # Out: 32 x 12 x 12
-            nn.BatchNorm2d(64),
-            nn.LeakyReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False),
-            nn.BatchNorm2d(64)
+            res_block(32, 64, act_func=partial(nn.ReLU, inplace=True))
         )
 
         self.conv41 = nn.Sequential(
-            nn.Conv2d(64, 128, kernel_size=4, padding=1, stride=2, bias=False), # Out: 128 x 6 x 6
-            nn.BatchNorm2d(128),
-            nn.LeakyReLU()
+            nn.Conv2d(32, 64, kernel_size=4, padding=1, stride=2, bias=False), # Out: 128 x 6 x 6
+            nn.BatchNorm2d(64),
+            #nn.LeakyReLU()
+            nn.ReLU(),
         )
 
         self.conv42 = nn.Sequential(
-            nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1, bias=False), # Out: 128 x 12 x 12
-            nn.BatchNorm2d(128),
-            nn.LeakyReLU(),
+            nn.Conv2d(32, 64, kernel_size=3, padding=1, stride=1, bias=False), # Out: 128 x 12 x 12
+            nn.BatchNorm2d(64),
+            #nn.LeakyReLU(),
+            nn.ReLU(),
             nn.MaxPool2d(2,2), # Out: 128 x 6 x 6
         )
 
         self.conv5 = nn.Sequential(
+            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True))
+        )
+
+
+        self.conv6 = nn.Sequential(
+            nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1),
+            #nn.LeakyReLU()
+            nn.ReLU()
+        )
+
+        """
+        self.conv6 = nn.Sequential(
+            nn.Dropout2d(0.3),
             nn.Conv2d(128, 90, kernel_size=3, padding=1, stride=1, groups=2, bias=False), # Out: 92 x 6 x 6
             nn.BatchNorm2d(90),
             nn.LeakyReLU(),
-            nn.Conv2d(90, 180, kernel_size=3, padding=1, stride=1, groups=2), # Out: 180 x 6 x 6
+            nn.Conv2d(90, 180, kernel_size=3, padding=1, stride=1), # Out: 180 x 6 x 6
             nn.LeakyReLU(),
         )
+        """
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1), # Out: 180 x 1 x 1
             nn.Flatten(),
-            nn.Linear(180, 80),
-            nn.LeakyReLU(),
-            nn.Linear(80, 10)
+            nn.Dropout(0.2),
+            nn.Linear(128, 10),
+            #nn.LeakyReLU(),
+            #nn.Linear(128, 10)
         )
 
         self.leakyRelu = nn.LeakyReLU()
-
+        self.relu = nn.ReLU()
 
     def forward(self, x):
-        x = self.conv1(x)
-        x = self.conv2(x)
-        x = self.leakyRelu(x + self.conv3(x))
+        x = self.conv0(x)
+        x01 = self.conv11(x)
+        x02 = self.conv12(x)
+        x03 = self.conv13(x)
+        x = x01 + x02 + x03 # Feature extraction
+        x = self.res2(x)
+        x = self.conv21(x) + self.conv22(x) + self.conv23(x) # conv layer
+        x = self.relu(x + self.conv3(x)) # ResNet
         x1 = self.conv41(x)
         x2 = self.conv42(x)
-        x = x1 + x2
-        x = self.conv5(x)
-        x = self.classifier(x)
+        x = x1 + x2 # Feature extraction
+        x = self.conv5(x) # ResNet
+        x = self.conv6(x) # conv
+        x = self.classifier(x) # classifier
         return x
 
 def test():
@@ -109,33 +188,30 @@ def test():
     #pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
 
     train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
-    train_images = train_data["images"].to("cuda")
-    train_labels = train_data["labels"].to("cuda")
+    train_images = train_data["images"].to(device)
+    train_labels = train_data["labels"].to(device)
     test_data = torch.load("dataset/cifar10_test.pt", weights_only=True)
     test_images = test_data["images"].to("cuda")
     test_labels = test_data["labels"].to("cuda")
 
-    train_transform = transforms.Compose([
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
-        transforms.RandomErasing(p=0.4, scale=(0.02, 0.2)),
-    ])
+    train_transform = nn.Sequential(
+        K.RandomHorizontalFlip(p=0.5),
+        K.RandomAffine(degrees=3, translate=(0.08, 0.08), scale=(0.99, 1.01), p=0.3),
+        K.RandomErasing(p=0.8, scale=(0.05, 0.3)),
+    ).to(device)
     # load into gpu
 
-    total_epochs = 50
-    batch_size = 256
+    total_epochs = 190
+    batch_size = 128
 
     num_train = train_images.size(0)
     num_test = test_images.size(0)
 
     model = cnn_model().to(device)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
-    scheduler = optim.lr_scheduler.OneCycleLR(
-        optimizer, 
-        max_lr=3e-3,
-        steps_per_epoch=math.ceil(num_train / batch_size), 
-        epochs=total_epochs
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(
+    optimizer, T_max=total_epochs * math.ceil(num_train / batch_size)
     )
 
     xpoints = []
@@ -143,6 +219,8 @@ def test():
     validation_loss_points = []
     print("\nStarting Training")
 
+    # load model
+    # model.load_state_dict(torch.load("trained_models/cifar10.pth", map_location=device, weights_only=True))
 
     for epoch in range(total_epochs):
         xpoints.append(epoch)
@@ -152,7 +230,8 @@ def test():
         for i in range(0, num_train, batch_size):
             idx = perm[i : i + batch_size]
             images = train_images[idx].float() / 255.0
-            images = torch.stack([train_transform(img) for img in images])  # transformation
+            #images = torch.stack([train_transform(img) for img in images])  # transformation
+            images = train_transform(images)
             labels = train_labels[idx]
 
             optimizer.zero_grad()
@@ -187,6 +266,15 @@ def test():
         print(f"Epoch [{epoch}/{total_epochs}] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
 
 
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
+    #summary(model, input_size=(1, 3, 32, 32))
+
+    torch.save(model.state_dict(), "trained_models/cifar10.pth")
+    
     plt.plot(xpoints, training_loss_points, color='green')
     plt.plot(xpoints, validation_loss_points, color='blue')
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
