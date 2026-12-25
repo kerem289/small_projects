@@ -224,13 +224,16 @@ class res_network(nn.Module): # 93% accuracy
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
+            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1),
+            nn.BatchNorm2d(512),
+            nn.ReLU()
         )
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1), # 512
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(256, 10),
+            nn.Linear(512, 10),
         )
 
 
@@ -291,7 +294,9 @@ def test():
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
+
     """
+    this is just bad
     scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer,
         T_0=50 * steps_per_epoch,  # First restart after 50 epochs
