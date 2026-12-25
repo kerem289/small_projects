@@ -291,20 +291,18 @@ def test():
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
+    """
     scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer,
         T_0=50 * steps_per_epoch,  # First restart after 50 epochs
         T_mult=2,                  # Next cycles: 100 epochs, 200 epochs, etc.
         eta_min=1e-6               # Optional: minimum LR at the end of each cycle
     )
-        
     """
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=total_epochs * steps_per_epoch
     )
-    """
-    # CosineAnnealingWarmRestarts
-
+    
     xpoints = []
     training_loss_points = []
     validation_loss_points = []
