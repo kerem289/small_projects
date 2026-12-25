@@ -20,10 +20,14 @@ from torchinfo import summary
 import os
 
 # nvidia-smi -q -d POWER
+
 # vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/data/
 # vastai download scp -P <PORT> root@<IP>:/workspace/model.pth ./
+# ssh root@SSH_HOST -p SSH_PORT
+
 # upload: tnr scp ./local_file.txt <instance_id>:~/remote_path/
 # download: tnr scp <instance_id>:~/remote_file.txt ./local_path/
+
 # block = ResBlock(64, 64, act_func=partial(nn.ReLU, inplace=True))
 
 # scp -P PORT root@IP:/workspace/small_projects/loss_plot.png ./
@@ -204,7 +208,8 @@ class res_network(nn.Module): # 93% accuracy
             nn.Conv2d(3,4, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(4),
             nn.ReLU(),
-            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            conv_add([4,4,2,2], 4), # just for rescaling data
+            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
             #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
@@ -282,13 +287,23 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
     model = res_network().to(device)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
+    scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+        optimizer,
+        T_0=50 * steps_per_epoch,  # First restart after 50 epochs
+        T_mult=2,                  # Next cycles: 100 epochs, 200 epochs, etc.
+        eta_min=1e-6               # Optional: minimum LR at the end of each cycle
+    )
+        
+    """
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=total_epochs * steps_per_epoch
     )
+    """
+    # CosineAnnealingWarmRestarts
 
     xpoints = []
     training_loss_points = []
