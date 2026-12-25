@@ -225,7 +225,6 @@ class res_network(nn.Module): # 92.5% accuracy
         return x
 
 def test():
-
     """
     changed optimizer
     added random crop
@@ -237,69 +236,95 @@ def test():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
 
-
-    #pack_dataset("dataset/cifar10/cifar10/train", "dataset/cifar10_train.pt")
-    #pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
+    # pack_dataset("dataset/cifar10/cifar10/train", "dataset/cifar10_train.pt")
+    # pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
 
     train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
     train_images = train_data["images"].to(device)
     train_labels = train_data["labels"].to(device)
+
     test_data = torch.load("dataset/cifar10_test.pt", weights_only=True)
-    test_images = test_data["images"].to("cuda")
-    test_labels = test_data["labels"].to("cuda")
+    test_images = test_data["images"].to(device)
+    test_labels = test_data["labels"].to(device)
 
     mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
     std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
-    
     train_transform = nn.Sequential(
         K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
         K.RandomErasing(p=0.5, scale=(0.02, 0.2), value=0.0),  # 0.0 is now neutral gray
     ).to(device)
-    # load into gpu
-    
 
+    # --- Training & Checkpoint Config ---
     total_epochs = 210
     batch_size = 128
+    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
+    resume = False              # Set True to load checkpoint
+    extend_with_linear = False  # Set True if extending past a finished cosine schedule
+    finetune_lr = 1e-3          # Starting LR when extending with LinearLR
+    save_every = 10             # Save checkpoint every N epochs
+    # ------------------------------------
+
+    os.makedirs(os.path.dirname(checkpoint_path), exist_ok=True)
 
     num_train = train_images.size(0)
     num_test = test_images.size(0)
-    # cnn_model().to(device)
+    steps_per_epoch = math.ceil(num_train / batch_size)
+
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
-    optimizer, T_max=total_epochs * math.ceil(num_train / batch_size)
+        optimizer, T_max=total_epochs * steps_per_epoch
     )
 
     xpoints = []
     training_loss_points = []
     validation_loss_points = []
-    print("\nStarting Training")
-
-    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     start_epoch = 0
-    resume = False
 
     if resume and os.path.exists(checkpoint_path):
-        print(f"Resuming from {checkpoint_path}...")
+        print(f"\nResuming from {checkpoint_path}...")
         checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
 
         model.load_state_dict(checkpoint["model_state_dict"])
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
 
         start_epoch = checkpoint["epoch"]
         xpoints = checkpoint["xpoints"]
         training_loss_points = checkpoint["training_loss_points"]
         validation_loss_points = checkpoint["validation_loss_points"]
+
+        if extend_with_linear:
+            # Drop LR to a safe fine-tuning value and decay linearly over remaining epochs
+            for param_group in optimizer.param_groups:
+                param_group["lr"] = finetune_lr
+            remaining_steps = max(1, (total_epochs - start_epoch) * steps_per_epoch)
+            scheduler = optim.lr_scheduler.LinearLR(
+                optimizer, start_factor=1.0, end_factor=0.01, total_iters=remaining_steps
+            )
+            print(f"Extending with LinearLR from lr={finetune_lr} for {total_epochs - start_epoch} epochs.")
+        else:
+            # Restore exact CosineAnnealingLR position
+            scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+            print(f"Restored CosineAnnealingLR at epoch {start_epoch}, lr={optimizer.param_groups[0]['lr']:.6f}")
     else:
         print("\nStarting Training from scratch")
 
-    # load model
-    # model.load_state_dict(torch.load("trained_models/cifar10.pth", map_location=device, weights_only=True))
+    def save_checkpoint(next_epoch):
+        torch.save({
+            "epoch": next_epoch,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "xpoints": xpoints,
+            "training_loss_points": training_loss_points,
+            "validation_loss_points": validation_loss_points,
+        }, checkpoint_path)
+
+    last_epoch = start_epoch
 
     for epoch in range(start_epoch, total_epochs):
         xpoints.append(epoch)
@@ -309,9 +334,7 @@ def test():
 
         for i in range(0, num_train, batch_size):
             idx = perm[i : i + batch_size]
-            # images = train_images.float() / 255.0
-            images = (train_images[idx].float() / 255.0 - mean) / std # center around 0
-            #images = torch.stack([train_transform(img) for img in images])  # transformation
+            images = (train_images[idx].float() / 255.0 - mean) / std
             images = train_transform(images)
             labels = train_labels[idx]
 
@@ -333,7 +356,6 @@ def test():
         with torch.no_grad():
             for i in range(0, num_test, batch_size):
                 images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
-                # images = test_images[i : i + batch_size].float() / 255.0
                 labels = test_labels[i : i + batch_size]
                 outputs = model(images)
                 loss = criterion(outputs, labels)
@@ -345,29 +367,24 @@ def test():
         accuracy = 100 * correct / total
         e_l = running_validation_loss.item() / len(test_labels)
         validation_loss_points.append(e_l)
-        print(f"Epoch [{epoch}/{total_epochs}] | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
+        current_lr = optimizer.param_groups[0]["lr"]
 
+        print(f"Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
+
+        last_epoch = epoch + 1
+        if last_epoch % save_every == 0:
+            save_checkpoint(last_epoch)
 
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    
     print(f"Total parameters: {total_params:,}")
     print(f"Trainable parameters: {trainable_params:,}")
-    #summary(model, input_size=(1, 3, 32, 32))
 
-    checkpoint = {
-        "epoch": epoch + 1,  # Next epoch to start from
-        "model_state_dict": model.state_dict(),
-        "optimizer_state_dict": optimizer.state_dict(),
-        "scheduler_state_dict": scheduler.state_dict(),
-        "xpoints": xpoints,
-        "training_loss_points": training_loss_points,
-        "validation_loss_points": validation_loss_points,
-    }
-    torch.save(checkpoint, "trained_models/cifar10_checkpoint.pth")
-    
-    plt.plot(xpoints, training_loss_points, color='green')
-    plt.plot(xpoints, validation_loss_points, color='blue')
+    save_checkpoint(last_epoch)
+
+    plt.plot(xpoints, training_loss_points, color='green', label='Train Loss')
+    plt.plot(xpoints, validation_loss_points, color='blue', label='Val Loss')
+    plt.legend()
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
     plt.show()
 
