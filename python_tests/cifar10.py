@@ -19,6 +19,8 @@ from my_layers.inference import *
 from torchinfo import summary
 import os
 
+# nvidia-smi -q -d POWER
+
 
 # block = ResBlock(64, 64, act_func=partial(nn.ReLU, inplace=True))
 
@@ -189,7 +191,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 92.5% accuracy
+class res_network(nn.Module): # 93% accuracy
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -257,7 +259,7 @@ def test():
     ).to(device)
 
     # --- Training & Checkpoint Config ---
-    total_epochs = 210
+    total_epochs = 250
     batch_size = 128
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
