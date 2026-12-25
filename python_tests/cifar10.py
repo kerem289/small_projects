@@ -387,7 +387,7 @@ def test():
     plt.plot(xpoints, validation_loss_points, color='blue', label='Val Loss')
     plt.legend()
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
-    plt.show()
+    #plt.show()
 
 
 if __name__ == "__main__":
