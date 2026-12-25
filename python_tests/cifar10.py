@@ -15,7 +15,9 @@ from torchvision.transforms import v2 as transforms
 import kornia.augmentation as K
 from functools import partial
 from my_layers.res_block import *
+from my_layers.inference import *
 from torchinfo import summary
+import os
 
 
 # block = ResBlock(64, 64, act_func=partial(nn.ReLU, inplace=True))
@@ -187,21 +189,23 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 90% accuracy
+class res_network(nn.Module): # 92.5% accuracy
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
+            #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
             nn.MaxPool2d(2,2),
-            nn.Dropout2d(0.2),
+            conv_add([4,4,2,2], 16), # just for rescaling data
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
-            nn.MaxPool2d(2,2), # 64 x 8 x 8
             nn.Dropout2d(0.2),
+            nn.MaxPool2d(2,2), # 64 x 8 x 8
             res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
+            nn.Dropout2d(0.2),
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
@@ -221,6 +225,15 @@ class res_network(nn.Module): # 90% accuracy
         return x
 
 def test():
+
+    """
+    changed optimizer
+    added random crop
+    moved dropout deeper into network
+    added scaling after maxpool
+    centered around 0
+    accuracy on 80 epochs went up from 90% to 91.5% and fixed overfitting issue
+    """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
 
@@ -235,14 +248,18 @@ def test():
     test_images = test_data["images"].to("cuda")
     test_labels = test_data["labels"].to("cuda")
 
+    mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
+    
     train_transform = nn.Sequential(
+        K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
-        #K.RandomAffine(degrees=1, translate=(0.05, 0.05), scale=(1.0, 1.0), p=0.2),
-        K.RandomErasing(p=0.8, scale=(0.05, 0.3)),
+        K.RandomErasing(p=0.5, scale=(0.02, 0.2), value=0.0),  # 0.0 is now neutral gray
     ).to(device)
     # load into gpu
+    
 
-    total_epochs = 80
+    total_epochs = 210
     batch_size = 128
 
     num_train = train_images.size(0)
@@ -250,7 +267,9 @@ def test():
     # cnn_model().to(device)
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
-    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
+    optimizer = optim.SGD(
+        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
+    )
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
     optimizer, T_max=total_epochs * math.ceil(num_train / batch_size)
     )
@@ -260,17 +279,38 @@ def test():
     validation_loss_points = []
     print("\nStarting Training")
 
+    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
+    start_epoch = 0
+    resume = False
+
+    if resume and os.path.exists(checkpoint_path):
+        print(f"Resuming from {checkpoint_path}...")
+        checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+
+        model.load_state_dict(checkpoint["model_state_dict"])
+        optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+
+        start_epoch = checkpoint["epoch"]
+        xpoints = checkpoint["xpoints"]
+        training_loss_points = checkpoint["training_loss_points"]
+        validation_loss_points = checkpoint["validation_loss_points"]
+    else:
+        print("\nStarting Training from scratch")
+
     # load model
     # model.load_state_dict(torch.load("trained_models/cifar10.pth", map_location=device, weights_only=True))
 
-    for epoch in range(total_epochs):
+    for epoch in range(start_epoch, total_epochs):
         xpoints.append(epoch)
         model.train()
         running_loss = 0.0
         perm = torch.randperm(num_train, device=device)
+
         for i in range(0, num_train, batch_size):
             idx = perm[i : i + batch_size]
-            images = train_images[idx].float() / 255.0
+            # images = train_images.float() / 255.0
+            images = (train_images[idx].float() / 255.0 - mean) / std # center around 0
             #images = torch.stack([train_transform(img) for img in images])  # transformation
             images = train_transform(images)
             labels = train_labels[idx]
@@ -292,7 +332,8 @@ def test():
         running_validation_loss = 0.0
         with torch.no_grad():
             for i in range(0, num_test, batch_size):
-                images = test_images[i : i + batch_size].float() / 255.0
+                images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+                # images = test_images[i : i + batch_size].float() / 255.0
                 labels = test_labels[i : i + batch_size]
                 outputs = model(images)
                 loss = criterion(outputs, labels)
@@ -314,7 +355,16 @@ def test():
     print(f"Trainable parameters: {trainable_params:,}")
     #summary(model, input_size=(1, 3, 32, 32))
 
-    torch.save(model.state_dict(), "trained_models/cifar10.pth")
+    checkpoint = {
+        "epoch": epoch + 1,  # Next epoch to start from
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scheduler_state_dict": scheduler.state_dict(),
+        "xpoints": xpoints,
+        "training_loss_points": training_loss_points,
+        "validation_loss_points": validation_loss_points,
+    }
+    torch.save(checkpoint, "trained_models/cifar10_checkpoint.pth")
     
     plt.plot(xpoints, training_loss_points, color='green')
     plt.plot(xpoints, validation_loss_points, color='blue')
