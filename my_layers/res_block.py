@@ -1,18 +1,25 @@
 import torch.nn as nn
 
 class res_block(nn.Module):
-    def __init__(self, in_dim: int, mid_dim: int, act_func=nn.LeakyReLU):
+    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU):
         super().__init__()
 
         self.conv = nn.Sequential(
-            nn.Conv2d(in_dim, mid_dim, kernel_size=3, stride=1, padding=1, bias=False),
-            nn.BatchNorm2d(mid_dim),
+            nn.Conv2d(in_dim, out_dim, kernel_size=3, stride=1, padding=1, bias=False),
+            nn.BatchNorm2d(out_dim),
             act_func(),
-            nn.Conv2d(mid_dim, in_dim, kernel_size=3, stride=1, padding=1, bias=False),
-            nn.BatchNorm2d(in_dim)
+            nn.Conv2d(out_dim, out_dim, kernel_size=3, stride=1, padding=1, bias=False),
+            nn.BatchNorm2d(out_dim),
         )
 
         self.activation = act_func()
 
+        self.shortcut = nn.Identity()
+        if in_dim != out_dim:
+            self.shortcut = nn.Sequential(
+                nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False),
+                nn.BatchNorm2d(out_dim),  # Normalize only the projection shortcut
+            )
+
     def forward(self, x):
-        return self.activation(x + self.conv(x))
+        return self.activation(self.shortcut(x) + self.conv(x))

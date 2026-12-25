@@ -42,10 +42,20 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
     def __init__(self):
         super().__init__()
 
+        """
+        test 0.63 loss
+        overfits
+        do more resnet and other layers (improve conv0 or after it)
+        """
+
         self.conv0 = nn.Sequential(
             nn.Conv2d(3, 8, kernel_size=3, padding=1, stride=1, bias=False), # Out: 8 x 32 x 32
-            nn.BatchNorm2d(16),
+            nn.BatchNorm2d(8),
             nn.ReLU()
+        )
+
+        self.res0 = nn.Sequential(
+            res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)), # Out: 8 x 32 x 32
         )
 
         self.conv11 = nn.Sequential(
@@ -69,18 +79,8 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
             nn.ReLU()
         )
 
-        """
-        self.conv13 = nn.Sequential(
-            nn.Conv2d(8, 16, kernel_size=3, padding=1, stride=1, bias=False), # Out: 16 x 32 x 32
-            nn.BatchNorm2d(16),
-            #cosa(),
-            nn.ReLU(),
-            nn.AvgPool2d(2,2) # Out : 16 x 16 x 16
-        )
-        """
-
         self.res2 = nn.Sequential(
-            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True))
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)) # Out: 16 x 16 x 16
         )
 
         self.conv21 = nn.Sequential(
@@ -92,10 +92,10 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         )
 
         self.conv22 = nn.Sequential(
-            nn.Conv2d(16, 24, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.Conv2d(16, 24, kernel_size=3, padding=0, stride=1, bias=False), # 24 x 12 x 12
             nn.BatchNorm2d(24),
             nn.ReLU(),
-            nn.Conv2d(24, 32, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.Conv2d(24, 32, kernel_size=3, padding=0, stride=1, bias=False), # 32 x 12 x 12
             nn.BatchNorm2d(32),
             nn.ReLU()
         )
@@ -110,7 +110,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         )
 
         self.conv3 = nn.Sequential(
-            res_block(32, 64, act_func=partial(nn.ReLU, inplace=True))
+            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)) # 32 x 12 x 12
         )
 
         self.conv41 = nn.Sequential(
@@ -129,13 +129,20 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         )
 
         self.conv5 = nn.Sequential(
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True))
+            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 6 x 6
+            nn.Dropout2d(0.2),
+            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)) # 64 x 6 x 6
         )
 
-
         self.conv6 = nn.Sequential(
-            nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1),
+            nn.Conv2d(64, 128, kernel_size=3, padding=1, stride=1, bias=False), # Out: 128 x 6 x 6
             #nn.LeakyReLU()
+            nn.BatchNorm2d(128),
+            nn.ReLU(),
+            nn.Conv2d(128, 128, kernel_size=3, padding=1, stride=1, bias=False), # 128 x 6 x 6
+            nn.BatchNorm2d(128),
+            nn.ReLU(),
+            nn.Conv2d(128, 256, kernel_size=3, padding=1, stride=1), # Out: 256 x 6 x 6
             nn.ReLU()
         )
 
@@ -151,12 +158,12 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         """
 
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), # Out: 180 x 1 x 1
+            nn.AdaptiveAvgPool2d(1), # Out: 256 x 1 x 1
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(128, 10),
-            #nn.LeakyReLU(),
-            #nn.Linear(128, 10)
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.Linear(128, 10)
         )
 
         self.leakyRelu = nn.LeakyReLU()
@@ -164,6 +171,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
 
     def forward(self, x):
         x = self.conv0(x)
+        x = self.res0(x)
         x01 = self.conv11(x)
         x02 = self.conv12(x)
         x03 = self.conv13(x)
@@ -177,6 +185,39 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.conv5(x) # ResNet
         x = self.conv6(x) # conv
         x = self.classifier(x) # classifier
+        return x
+
+class res_network(nn.Module): # 90% accuracy
+    def __init__(self):
+        super().__init__()
+        # 3 x 32 x 32
+
+        self.network = nn.Sequential(
+            res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
+            nn.MaxPool2d(2,2),
+            nn.Dropout2d(0.2),
+            res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
+            res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
+            nn.MaxPool2d(2,2), # 64 x 8 x 8
+            nn.Dropout2d(0.2),
+            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
+            #nn.MaxPool2d(2,2), # 256 x 4 x 4
+            #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
+        )
+
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1), # 512
+            nn.Flatten(),
+            nn.Dropout(0.2),
+            nn.Linear(256, 10),
+        )
+
+
+    def forward(self, x):
+        x = self.network(x)
+        x = self.classifier(x)
         return x
 
 def test():
@@ -196,18 +237,18 @@ def test():
 
     train_transform = nn.Sequential(
         K.RandomHorizontalFlip(p=0.5),
-        K.RandomAffine(degrees=3, translate=(0.08, 0.08), scale=(0.99, 1.01), p=0.3),
+        #K.RandomAffine(degrees=1, translate=(0.05, 0.05), scale=(1.0, 1.0), p=0.2),
         K.RandomErasing(p=0.8, scale=(0.05, 0.3)),
     ).to(device)
     # load into gpu
 
-    total_epochs = 190
+    total_epochs = 80
     batch_size = 128
 
     num_train = train_images.size(0)
     num_test = test_images.size(0)
-
-    model = cnn_model().to(device)
+    # cnn_model().to(device)
+    model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
