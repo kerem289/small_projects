@@ -198,6 +198,7 @@ class res_network(nn.Module): # 92.5% accuracy
             infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
             #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             nn.MaxPool2d(2,2),
             conv_add([4,4,2,2], 16), # just for rescaling data
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
