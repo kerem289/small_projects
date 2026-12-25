@@ -20,9 +20,13 @@ from torchinfo import summary
 import os
 
 # nvidia-smi -q -d POWER
-
-
+# vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/data/
+# vastai download scp -P <PORT> root@<IP>:/workspace/model.pth ./
+# upload: tnr scp ./local_file.txt <instance_id>:~/remote_path/
+# download: tnr scp <instance_id>:~/remote_file.txt ./local_path/
 # block = ResBlock(64, 64, act_func=partial(nn.ReLU, inplace=True))
+
+# scp -P PORT root@IP:/workspace/small_projects/loss_plot.png ./
 
 def pack_dataset(root_dir, out_path):
 
@@ -197,7 +201,10 @@ class res_network(nn.Module): # 93% accuracy
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
+            nn.Conv2d(3,4, kernel_size=3, padding=1, stride=1, bias=False),
+            nn.BatchNorm2d(4),
+            nn.ReLU(),
+            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
@@ -259,8 +266,8 @@ def test():
     ).to(device)
 
     # --- Training & Checkpoint Config ---
-    total_epochs = 250
-    batch_size = 128
+    total_epochs = 300
+    batch_size = 256
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
