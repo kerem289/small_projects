@@ -209,7 +209,7 @@ class res_network(nn.Module): # 93% accuracy
             nn.BatchNorm2d(4),
             nn.ReLU(),
             conv_add([4,4,2,2], 4), # just for rescaling data
-            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
+            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
             #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
@@ -271,7 +271,7 @@ def test():
     ).to(device)
 
     # --- Training & Checkpoint Config ---
-    total_epochs = 300
+    total_epochs = 400
     batch_size = 256
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint

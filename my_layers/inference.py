@@ -14,7 +14,6 @@ class infer_block(nn.Module):
         self.act_f = act_func()
         self.bn1 = nn.BatchNorm2d(out_dim)
         self.bn2 = nn.BatchNorm2d(out_dim)
-        self.bn3 = nn.BatchNorm2d(out_dim)
 
         if not include_res:
             self.residual = Zero()
