@@ -373,8 +373,8 @@ def test():
         print(f"Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
 
         last_epoch = epoch + 1
-        if last_epoch % save_every == 0:
-            save_checkpoint(last_epoch)
+        #if last_epoch % save_every == 0:
+        #    save_checkpoint(last_epoch)
 
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
