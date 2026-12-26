@@ -242,6 +242,48 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         x = self.classifier(x)
         return x
 
+
+class small_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
+    def __init__(self):
+        super().__init__()
+        # 3 x 32 x 32
+
+        self.network = nn.Sequential(
+            nn.Conv2d(3, 4, kernel_size=3, padding=1, stride=1, bias=False),
+            nn.BatchNorm2d(4),
+            nn.ReLU(),
+            conv_add([4,4,2,2], 4), # just for rescaling
+            infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
+            nn.MaxPool2d(2,2),
+            res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
+            nn.MaxPool2d(2,2), # 64 x 8 x 8
+            nn.Dropout2d(0.2),
+            res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)),
+            # nn.Dropout2d(0.2),
+            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
+            res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
+            nn.BatchNorm2d(64),
+            nn.ReLU()
+        )
+
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1), # B C 1 1
+            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.Flatten(),
+            nn.Dropout(0.2),
+            nn.Linear(64, 10),
+        )
+
+
+    def forward(self, x):
+        x = self.network(x)
+        x = self.classifier(x)
+        return x
+
 def test():
     """
     changed optimizer
@@ -290,7 +332,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = res_network().to(device)
+    model = small_network().to(device) # !!!!!!!
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
 
