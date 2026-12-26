@@ -211,7 +211,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             nn.BatchNorm2d(32),
             nn.ReLU(),
             conv_add([4,4,2,2], 32), # just for rescaling
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             nn.MaxPool2d(2,2),
@@ -293,10 +293,7 @@ def test():
 
 
     model = res_network().to(device)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
-
-    decay_params = [p for n, p in model.named_parameters() if p.ndim >= 2]
-    no_decay_params = [p for n, p in model.named_parameters() if p.ndim < 2]
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
 
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-3, nesterov=True
