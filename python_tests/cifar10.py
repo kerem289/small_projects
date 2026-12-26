@@ -230,7 +230,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
 
         self.classifier = nn.Sequential(
             #nn.AdaptiveAvgPool2d(1), # B C 1 1
-            PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
             nn.Linear(64, 10),
