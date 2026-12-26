@@ -20,6 +20,7 @@ from torchinfo import summary
 import os
 
 # nvidia-smi -q -d POWER
+# python3 -u -m python_tests.cifar10
 
 # vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/data/
 # vastai download scp -P <PORT> root@<IP>:/workspace/model.pth ./
@@ -289,14 +290,23 @@ def test():
     num_test = test_images.size(0)
     steps_per_epoch = math.ceil(num_train / batch_size)
 
+
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+
+    """
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
 
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=total_epochs * steps_per_epoch
+    )
     """
-    this is just bad
+
+
+    """
+    ! this is just bad
     scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer,
         T_0=50 * steps_per_epoch,  # First restart after 50 epochs
@@ -304,8 +314,16 @@ def test():
         eta_min=1e-6               # Optional: minimum LR at the end of each cycle
     )
     """
-    scheduler = optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=total_epochs * steps_per_epoch
+
+
+    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=3e-3)
+    
+        
+    scheduler = optim.lr_scheduler.OneCycleLR(
+        optimizer, 
+        max_lr=3e-3,
+        steps_per_epoch=steps_per_epoch,
+        epochs=total_epochs
     )
     
     xpoints = []
