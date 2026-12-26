@@ -256,7 +256,7 @@ class small_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             
             infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
-            
+
             infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
             infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
@@ -346,7 +346,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = small_network().to(device) # !!!!!!!
+    model = res_network().to(device) # !!!!!!!
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
 
