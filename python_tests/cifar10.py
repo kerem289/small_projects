@@ -206,12 +206,11 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            
-            nn.Conv2d(3, 32, kernel_size=1, padding=0, stride=1, bias=False),
-            nn.BatchNorm2d(32),
+            nn.Conv2d(3, 4, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.BatchNorm2d(4),
             nn.ReLU(),
-            conv_add([4,4,2,2], 32), # just for rescaling
-            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            conv_add([4,4,2,2], 4), # just for rescaling
+            infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             nn.MaxPool2d(2,2),
@@ -230,11 +229,11 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         )
 
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), # B C 1 1
-            #PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            #nn.AdaptiveAvgPool2d(1), # B C 1 1
+            PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             #nn.Dropout(0.2),
-            nn.Linear(256, 10),
+            nn.Linear(64, 10),
         )
 
 
@@ -274,8 +273,8 @@ def test():
     ).to(device)
     # milsoft midsoft
     # --- Training & Checkpoint Config ---
-    total_epochs = 350
-    batch_size = 128
+    total_epochs = 300
+    batch_size = 256
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
@@ -325,6 +324,7 @@ def test():
     xpoints = []
     training_loss_points = []
     validation_loss_points = []
+    lr_points = []
     start_epoch = 0
 
     if resume and os.path.exists(checkpoint_path):
@@ -417,7 +417,7 @@ def test():
         e_l = running_validation_loss.item() / len(test_labels)
         validation_loss_points.append(e_l)
         current_lr = optimizer.param_groups[0]["lr"]
-
+        lr_points.append(current_lr)
         print(f"Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f} | Test Accuracy: {accuracy:.2f}%")
 
         last_epoch = epoch + 1
@@ -428,11 +428,25 @@ def test():
 
     save_checkpoint(last_epoch)
 
-    plt.plot(xpoints, training_loss_points, color='green', label='Train Loss')
-    plt.plot(xpoints, validation_loss_points, color='blue', label='Val Loss')
+    plt.figure()
+    plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
+    plt.plot(xpoints, validation_loss_points, color="blue", label="Val Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
     plt.legend()
+    plt.grid(True, alpha=0.3)
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
-    #plt.show()
+    plt.close()
+
+    # 2. Save Learning Rate Plot
+    plt.figure()
+    plt.plot(xpoints, lr_points, color="orange", label="Learning Rate")
+    plt.xlabel("Epoch")
+    plt.ylabel("LR")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.savefig("lr_plot.png", dpi=300, bbox_inches="tight")
+    plt.close()
 
 
 if __name__ == "__main__":
