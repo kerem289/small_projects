@@ -49,7 +49,7 @@ class attention(nn.Module):
         self.proj_dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        B, N, C = x.shape
+        B, N, C = x.shape # x: B x num_batches + 1 x embed_dim
 
         # Project and split into heads: (B, N, C) -> (B, num_heads, N, head_dim)
         q = self.q(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
@@ -96,7 +96,7 @@ class VisionTransformer(nn.Module):
         embed_dim: int = 768, # dim to embed image into
         num_heads: int = 8,
         depth: int = 6, # depth of the model, stack layers
-        mlp_dim: int = 1024,
+        mlp_dim: int = 1024, # transform dim to make model learn
         dropout: float = 0.1, # dropout rate
     ):
         super().__init__()
@@ -119,7 +119,7 @@ class VisionTransformer(nn.Module):
         x = self.patch_embedding(x) # Out: B num_patches embed_dim
         cls_tokens = self.cls_token.expand(B, -1, -1) # one cls token for eatch batch, Out: B x 1 x embed_dim
         x = torch.cat((cls_tokens, x), dim=1) # Out: B x num_patches + 1 x embed_dim
-        x = self.pos_encoding(x)
+        x = self.pos_encoding(x) # positional embedding, to make it learn this patch is above that patch for example
 
         for block in self.transformer_blocks: # attention thing
             x = block(x)

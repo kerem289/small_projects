@@ -222,8 +222,8 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
-            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1), # maybe groups = 2
-            nn.BatchNorm2d(512),
+            nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False, groups=2), # maybe groups = 2
+            nn.BatchNorm2d(256),
             nn.ReLU()
         )
 
@@ -231,8 +231,8 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             nn.AdaptiveAvgPool2d(1), # B C 1 1
             #PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
-            # nn.Dropout(0.2),
-            nn.Linear(512, 10),
+            nn.Dropout(0.2),
+            nn.Linear(256, 10),
         )
 
 
@@ -270,6 +270,7 @@ def test():
         K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
         K.RandomErasing(p=0.6, scale=(0.02, 0.2), value=0.0),  # 0.0 is neutral gray
+        K.ColorJitter(0.2, 0.2, 0.2, 0.05, p=0.5)
     ).to(device)
     # milsoft midsoft
     # --- Training & Checkpoint Config ---
@@ -292,8 +293,15 @@ def test():
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
 
+    decay_params = [p for n, p in model.named_parameters() if p.ndim >= 2]
+    no_decay_params = [p for n, p in model.named_parameters() if p.ndim < 2]
+
     optimizer = optim.SGD(
-        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
+        [
+            {"params": decay_params, "weight_decay": 1e-3},
+            {"params": no_decay_params, "weight_decay": 0.0},
+        ],
+        lr=0.1, momentum=0.9, nesterov=True
     )
 
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
@@ -376,7 +384,8 @@ def test():
 
         for i in range(0, num_train, batch_size):
             idx = perm[i : i + batch_size]
-            images = (train_images[idx].float() / 255.0 - mean) / std
+            #images = (train_images[idx].float() / 255.0 - mean) / std
+            images = train_images[idx].float() / 255.0 - mean
             images = train_transform(images)
             labels = train_labels[idx]
 
@@ -397,7 +406,8 @@ def test():
         running_validation_loss = 0.0
         with torch.no_grad():
             for i in range(0, num_test, batch_size):
-                images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+                #images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+                images = test_images[i : i + batch_size].float() / 255.0
                 labels = test_labels[i : i + batch_size]
                 outputs = model(images)
                 loss = criterion(outputs, labels)
