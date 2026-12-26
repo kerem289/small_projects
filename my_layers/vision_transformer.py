@@ -13,10 +13,10 @@ class patch(nn.Module): # convert the image into patches with out_dim dimensions
 
     def forward(self, x):
         # (B, C, H, W) -> (B, num_patches, out_dim)
-        # change makes it so that it has specific amount of patches
+        # change makes it so that it has num_patches
         # flatten concats H and W into a single one
         # transpose switches up the new H-W (num_patches) concat with C
-        # Out: B, H-W, C
+        # Out: B, H-W (num_patches), C
         x = self.change(x).flatten(2).transpose(1, 2)
         return x
 
@@ -72,7 +72,7 @@ class attention(nn.Module):
 class TransformerEncoderBlock(nn.Module):
     def __init__(self, embed_dim: int, num_heads: int, mlp_dim: int, dropout: float = 0.1):
         super().__init__()
-        self.attn = attention(embed_dim, num_heads, dropout=dropout)
+        self.attn = attention(embed_dim, num_heads, dropout=dropout) # apply attention
         self.mlp = nn.Sequential(
             nn.Linear(embed_dim, mlp_dim),
             nn.GELU(),
@@ -103,9 +103,9 @@ class VisionTransformer(nn.Module):
         assert img_size % patch_size == 0, "img_size must be divisible by patch_size"
         num_patches = (img_size // patch_size) ** 2 # total patches we have
 
-        self.patch_embedding = patch(patch_size, 3, embed_dim)
-        self.cls_token = nn.Parameter(torch.randn(1, 1, embed_dim))
-        self.pos_encoding = pos_embed(num_patches + 1, embed_dim)
+        self.patch_embedding = patch(patch_size, 3, embed_dim) # get the patch embedding Out: B num_patches embed_dim
+        self.cls_token = nn.Parameter(torch.randn(1, 1, embed_dim)) # get the cls token 1 1 embed_dim
+        self.pos_encoding = pos_embed(num_patches + 1, embed_dim) # cls token + x mixup
 
         self.transformer_blocks = nn.ModuleList([
             TransformerEncoderBlock(embed_dim, num_heads, mlp_dim, dropout=dropout)

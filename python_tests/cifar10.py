@@ -200,7 +200,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 94.5% accuracy with 400 epochs
+class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -225,13 +225,13 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
-            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1), # try groups = 2
+            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1, groups=2), # try groups = 2
             nn.BatchNorm2d(512),
             nn.ReLU()
         )
 
         self.classifier = nn.Sequential(
-            #nn.AdaptiveAvgPool2d(1), # 512
+            #nn.AdaptiveAvgPool2d(1), # B C 1 1
             PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             # nn.Dropout(0.2),
