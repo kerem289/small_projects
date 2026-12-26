@@ -23,7 +23,7 @@ import os
 # python3 -u -m python_tests.cifar10
 
 # vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/data/
-# vastai download scp -P <PORT> root@<IP>:/workspace/model.pth ./
+# vastai download: scp -P <PORT> root@<IP>:/workspace/model.pth ./
 # ssh root@SSH_HOST -p SSH_PORT
 
 # upload: tnr scp ./local_file.txt <instance_id>:~/remote_path/
@@ -200,7 +200,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 93% accuracy
+class res_network(nn.Module): # 94.5% accuracy with 400 epochs
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -231,10 +231,11 @@ class res_network(nn.Module): # 93% accuracy
         )
 
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), # 512
+            #nn.AdaptiveAvgPool2d(1), # 512
+            PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
-            nn.Dropout(0.2),
-            nn.Linear(512, 10),
+            # nn.Dropout(0.2),
+            nn.Linear(64, 10),
         )
 
 
@@ -275,12 +276,12 @@ def test():
     ).to(device)
 
     # --- Training & Checkpoint Config ---
-    total_epochs = 400
+    total_epochs = 350
     batch_size = 256
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
-    finetune_lr = 1e-3          # Starting LR when extending with LinearLR
+    finetune_lr = 3e-4          # Starting LR when extending with LinearLR
     save_every = 10             # Save checkpoint every N epochs
     # ------------------------------------
 
@@ -294,7 +295,6 @@ def test():
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
 
-    """
     optimizer = optim.SGD(
         model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
@@ -302,7 +302,7 @@ def test():
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=total_epochs * steps_per_epoch
     )
-    """
+
 
 
     """
@@ -315,17 +315,16 @@ def test():
     )
     """
 
-
-    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=3e-3)
-    
-        
+    """
+    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=3e-3)        
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
         max_lr=3e-3,
         steps_per_epoch=steps_per_epoch,
         epochs=total_epochs
     )
-    
+    """
+
     xpoints = []
     training_loss_points = []
     validation_loss_points = []
