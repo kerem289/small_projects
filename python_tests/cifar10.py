@@ -375,6 +375,11 @@ def test():
 
     last_epoch = start_epoch
 
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
+
     for epoch in range(start_epoch, total_epochs):
         xpoints.append(epoch)
         model.train()
@@ -426,10 +431,7 @@ def test():
         #if last_epoch % save_every == 0:
         #    save_checkpoint(last_epoch)
 
-    total_params = sum(p.numel() for p in model.parameters())
-    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"Total parameters: {total_params:,}")
-    print(f"Trainable parameters: {trainable_params:,}")
+    
 
     save_checkpoint(last_epoch)
 
