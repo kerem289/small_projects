@@ -270,6 +270,7 @@ def test():
     train_transform = nn.Sequential(
         K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
+        K.RandomErasing(p=0.5, scale=(0.02, 0.2)),
     ).to(device)
     # milsoft midsoft
     # --- Training & Checkpoint Config ---
@@ -291,6 +292,7 @@ def test():
 
     model = res_network().to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    val_criterion = nn.CrossEntropyLoss()
 
     """
     optimizer = optim.SGD(
@@ -407,7 +409,7 @@ def test():
                 #images = test_images[i : i + batch_size].float() / 255.0
                 labels = test_labels[i : i + batch_size]
                 outputs = model(images)
-                loss = criterion(outputs, labels)
+                loss = val_criterion(outputs, labels)
                 running_validation_loss += loss.detach() * images.size(0)
                 _, predicted = torch.max(outputs.data, 1)
                 total += labels.size(0)
