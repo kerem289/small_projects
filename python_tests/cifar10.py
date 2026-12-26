@@ -209,13 +209,12 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             nn.Conv2d(3,4, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(4),
             nn.ReLU(),
-            conv_add([4,4,2,2], 4), # just for rescaling data
-            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
-            #res_block(3, 8, act_func=partial(nn.ReLU, inplace=True)),
+            conv_add([4,4,2,2], 4), # just for rescaling
+            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
-            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
+            #res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)), # comment this out if overfitting (maybe)
             nn.MaxPool2d(2,2),
-            conv_add([4,4,2,2], 16), # just for rescaling data
+            conv_add([4,4,2,2], 16), # just for rescaling
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
             nn.Dropout2d(0.2),
@@ -272,7 +271,7 @@ def test():
     train_transform = nn.Sequential(
         K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
-        K.RandomErasing(p=0.5, scale=(0.02, 0.2), value=0.0),  # 0.0 is now neutral gray
+        K.RandomErasing(p=0.6, scale=(0.02, 0.2), value=0.0),  # 0.0 is neutral gray
     ).to(device)
 
     # --- Training & Checkpoint Config ---

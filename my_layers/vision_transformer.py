@@ -95,7 +95,7 @@ class VisionTransformer(nn.Module):
         num_classes: int = 10, # num classes to output
         embed_dim: int = 768, # dim to embed image into
         num_heads: int = 8,
-        depth: int = 6,
+        depth: int = 6, # depth of the model, stack layers
         mlp_dim: int = 1024,
         dropout: float = 0.1, # dropout rate
     ):
@@ -109,15 +109,15 @@ class VisionTransformer(nn.Module):
 
         self.transformer_blocks = nn.ModuleList([
             TransformerEncoderBlock(embed_dim, num_heads, mlp_dim, dropout=dropout)
-            for _ in range(depth)
+            for _ in range(depth) # get depth amount of TransformerEncoderBlock
         ])
-        self.norm = nn.LayerNorm(embed_dim)
-        self.mlp_head = nn.Linear(embed_dim, num_classes)
+        self.norm = nn.LayerNorm(embed_dim) # normalization
+        self.mlp_head = nn.Linear(embed_dim, num_classes) # output classification
 
-    def forward(self, x):
-        B = x.size(0)
-        x = self.patch_embedding(x)
-        cls_tokens = self.cls_token.expand(B, -1, -1)
+    def forward(self, x): # x.size = B C H W
+        B = x.size(0) # B
+        x = self.patch_embedding(x) # Out: B num_patches embed_dim
+        cls_tokens = self.cls_token.expand(B, -1, -1) # one cls token for eatch batch, Out: B x 1 x embed_dim
         x = torch.cat((cls_tokens, x), dim=1)
         x = self.pos_encoding(x)
 
