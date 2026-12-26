@@ -356,7 +356,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = small_network().to(device) # !!!!!!!
+    model = res_network().to(device) # !!!!!!!
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
 
