@@ -206,7 +206,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            conv_add([4,4,2,2], 4), # just for rescaling
+            conv_add([4,4,2,2], 3), # just for rescaling
             infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
             infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             #res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
