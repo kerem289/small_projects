@@ -50,8 +50,8 @@ class attention(nn.Module):
 
     def forward(self, x):
         B, N, C = x.shape # x: B x num_batches + 1 x embed_dim
-
-        # Project and split into heads: (B, N, C) -> (B, num_heads, N, head_dim)
+        # N = num_batches + 1
+        # (B, N, 768) -> (B, N, num_heads, head_dim) -> (B, num_heads, N, head_dim)
         q = self.q(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         k = self.k(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         v = self.v(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)

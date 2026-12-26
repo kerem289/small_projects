@@ -209,8 +209,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             conv_add([4,4,2,2], 3), # just for rescaling
             infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
             infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            #res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
-            #res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)), # comment this out if overfitting (maybe)
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             nn.MaxPool2d(2,2),
             conv_add([4,4,2,2], 16), # just for rescaling
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
@@ -222,7 +221,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
-            nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False, groups=2), # maybe groups = 2
+            nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
             nn.BatchNorm2d(256),
             nn.ReLU()
         )
@@ -231,7 +230,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             nn.AdaptiveAvgPool2d(1), # B C 1 1
             #PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
-            nn.Dropout(0.2),
+            #nn.Dropout(0.2),
             nn.Linear(256, 10),
         )
 
@@ -270,12 +269,12 @@ def test():
         K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
         K.RandomHorizontalFlip(p=0.5),
         K.RandomErasing(p=0.6, scale=(0.02, 0.2), value=0.0),  # 0.0 is neutral gray
-        K.ColorJitter(0.2, 0.2, 0.2, 0.05, p=0.5)
+        K.ColorJitter(0.1, 0.1, 0.1, 0.05, p=0.5)
     ).to(device)
     # milsoft midsoft
     # --- Training & Checkpoint Config ---
     total_epochs = 350
-    batch_size = 256
+    batch_size = 128
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
@@ -384,8 +383,8 @@ def test():
 
         for i in range(0, num_train, batch_size):
             idx = perm[i : i + batch_size]
-            #images = (train_images[idx].float() / 255.0 - mean) / std
-            images = train_images[idx].float() / 255.0 - mean
+            images = (train_images[idx].float() / 255.0 - mean) / std
+            #images = train_images[idx].float() / 255.0 - mean
             images = train_transform(images)
             labels = train_labels[idx]
 
@@ -406,8 +405,8 @@ def test():
         running_validation_loss = 0.0
         with torch.no_grad():
             for i in range(0, num_test, batch_size):
-                #images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
-                images = test_images[i : i + batch_size].float() / 255.0
+                images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+                #images = test_images[i : i + batch_size].float() / 255.0
                 labels = test_labels[i : i + batch_size]
                 outputs = model(images)
                 loss = criterion(outputs, labels)
