@@ -206,7 +206,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            nn.Conv2d(3, 4, kernel_size=3, padding=0, stride=1, bias=False),
+            nn.Conv2d(3, 4, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(4),
             nn.ReLU(),
             conv_add([4,4,2,2], 4), # just for rescaling
@@ -229,11 +229,11 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         )
 
         self.classifier = nn.Sequential(
-            #nn.AdaptiveAvgPool2d(1), # B C 1 1
-            PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.AdaptiveAvgPool2d(1), # B C 1 1
+            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(64, 10),
+            nn.Linear(256, 10),
         )
 
 
