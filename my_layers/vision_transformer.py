@@ -21,7 +21,7 @@ class patch(nn.Module): # convert the image into patches with out_dim dimensions
         return x
 
 
-class pos_embed(nn.Module):
+class pos_embed(nn.Module): # add a learnable parameter to each position
     def __init__(self, seq_length: int, dim: int):
         super().__init__()
         self.embed = nn.Parameter(torch.randn(1, seq_length, dim))
@@ -118,11 +118,11 @@ class VisionTransformer(nn.Module):
         B = x.size(0) # B
         x = self.patch_embedding(x) # Out: B num_patches embed_dim
         cls_tokens = self.cls_token.expand(B, -1, -1) # one cls token for eatch batch, Out: B x 1 x embed_dim
-        x = torch.cat((cls_tokens, x), dim=1)
+        x = torch.cat((cls_tokens, x), dim=1) # Out: B x num_patches + 1 x embed_dim
         x = self.pos_encoding(x)
 
-        for block in self.transformer_blocks:
+        for block in self.transformer_blocks: # attention thing
             x = block(x)
 
-        x = self.norm(x)
-        return self.mlp_head(x[:, 0])
+        x = self.norm(x) # normalization
+        return self.mlp_head(x[:, 0]) # classification

@@ -206,36 +206,33 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            nn.Conv2d(3,4, kernel_size=3, padding=1, stride=1, bias=False),
-            nn.BatchNorm2d(4),
-            nn.ReLU(),
             conv_add([4,4,2,2], 4), # just for rescaling
-            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
+            infer_block(3, 8, act_func=partial(nn.ReLU, inplace=True), include_res=False),
+            infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            #res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)), # 16 x 32 x 32
             #res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)), # comment this out if overfitting (maybe)
             nn.MaxPool2d(2,2),
             conv_add([4,4,2,2], 16), # just for rescaling
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
-            
-            nn.MaxPool2d(2,2), # 64 x 8 x 8
             nn.Dropout2d(0.2),
+            nn.MaxPool2d(2,2), # 64 x 8 x 8
             res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.1),
+            nn.Dropout2d(0.2),
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
-            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1, groups=2), # try groups = 2
+            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1), # maybe groups = 2
             nn.BatchNorm2d(512),
             nn.ReLU()
         )
 
         self.classifier = nn.Sequential(
-            #nn.AdaptiveAvgPool2d(1), # B C 1 1
-            PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.AdaptiveAvgPool2d(1), # B C 1 1
+            #PerPixelChannelMix(512, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             # nn.Dropout(0.2),
-            nn.Linear(64, 10),
+            nn.Linear(512, 10),
         )
 
 
@@ -274,10 +271,10 @@ def test():
         K.RandomHorizontalFlip(p=0.5),
         K.RandomErasing(p=0.6, scale=(0.02, 0.2), value=0.0),  # 0.0 is neutral gray
     ).to(device)
-
+    # milsoft midsoft
     # --- Training & Checkpoint Config ---
     total_epochs = 350
-    batch_size = 128
+    batch_size = 256
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
@@ -296,7 +293,7 @@ def test():
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
 
     optimizer = optim.SGD(
-        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-5, nesterov=True
+        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
     )
 
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
