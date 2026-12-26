@@ -217,10 +217,11 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             conv_add([4,4,2,2], 16), # just for rescaling
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)), # 32 x 16 x 16
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
-            nn.Dropout2d(0.2),
+            
             nn.MaxPool2d(2,2), # 64 x 8 x 8
-            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
             nn.Dropout2d(0.2),
+            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
+            nn.Dropout2d(0.1),
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
@@ -276,7 +277,7 @@ def test():
 
     # --- Training & Checkpoint Config ---
     total_epochs = 350
-    batch_size = 256
+    batch_size = 128
     checkpoint_path = "trained_models/cifar10_checkpoint.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
@@ -295,7 +296,7 @@ def test():
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
 
     optimizer = optim.SGD(
-        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True
+        model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-5, nesterov=True
     )
 
     scheduler = optim.lr_scheduler.CosineAnnealingLR(
