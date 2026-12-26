@@ -224,7 +224,7 @@ class res_network(nn.Module): # 93% accuracy
             res_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             #nn.MaxPool2d(2,2), # 256 x 4 x 4
             #res_block(256, 512, act_func=partial(nn.ReLU, inplace=True))
-            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1),
+            nn.Conv2d(256, 512, kernel_size=3, padding=1, stride=1), # try groups = 2
             nn.BatchNorm2d(512),
             nn.ReLU()
         )

@@ -1,5 +1,5 @@
 import torch.nn as nn
-
+import torch
 
 class Zero(nn.Module):
     def forward(self, x):
@@ -28,3 +28,19 @@ class infer_block(nn.Module):
     def forward(self, x):
         out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
         return self.act_f(out + self.residual(x))
+
+
+class PerPixelChannelMix(nn.Module):
+    def __init__(self, in_channels: int, height: int, width: int, bias: bool = True):
+        super().__init__()
+        init = torch.full((1, in_channels, height, width), 1.0 / in_channels)
+        init += 0.01 * torch.randn_like(init)
+        self.weight = nn.Parameter(init)
+        self.bias = nn.Parameter(torch.zeros(1, 1, height, width)) if bias else None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, C, H, W) -> out: (B, 1, H, W)
+        out = (x * self.weight).sum(dim=1, keepdim=True)
+        if self.bias is not None:
+            out = out + self.bias
+        return out
