@@ -57,7 +57,7 @@ class attention(nn.Module):
         v = self.v(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
 
         # Scaled dot-product attention: (B, num_heads, N, N)
-        attn_scores = (q @ k.transpose(-2, -1)) * self.scale
+        attn_scores = (q @ k.transpose(-2, -1)) * self.scale # Out: (B, num_heads, N, N)
         attn_weights = F.softmax(attn_scores, dim=-1)
         attn_weights = self.attn_dropout(attn_weights)
 
