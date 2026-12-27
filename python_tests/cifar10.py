@@ -260,23 +260,16 @@ class advanced_res(nn.Module):
             conv_add([4,4,2,2], 3), # just for rescaling
             conv_block(3, 4, kernel_s=3),
 
-            infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(4, 64),
 
-            res_block(32, 32),
-            res_block(32, 32),
-            res_block(32, 32),
+            res_block(64, 64),
+            small_res(64, 128, 64),
+            res_block(64, 64),
             
-            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-
-            res_block(64, 64),
-            res_block(64, 64),
-
             nn.MaxPool2d(2,2),
 
-            res_block(64, 64),
-            res_block(64, 64),
-            
-            infer_block(64, 128, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(64, 64, drop_rate=0.2),
+            res_block(64, 128),
 
             small_res(128, 64, 128),
             small_res(128, 64, 128),
@@ -284,20 +277,17 @@ class advanced_res(nn.Module):
             nn.MaxPool2d(2,2), # 64 x 8 x 8
             
             small_res(128, 64, 128),
-            small_res(128, 64, 128),
-
             res_block(128, 256),
 
-            small_res(256, 64, 256),
             small_res(256, 64, 256)
         )
 
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), # B C 1 1
-            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            #nn.AdaptiveAvgPool2d(1), # B C 1 1
+            PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(256, 10),
+            nn.Linear(64, 10),
         )
 
 
@@ -366,34 +356,35 @@ class inverse(nn.Module):
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            res_block(3, 4, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            conv_block(3, 3, kernel_s=3),
+            res_block(3, 4),
+            res_block(4, 4),
+            res_block(4, 4),
 
             res_block(4, 8, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(8, 8),
+            res_block(8, 8),
+            res_block(8, 8),
 
             nn.MaxPool2d(2,2),
 
             res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(16, 16),
+            res_block(16, 16),
+            res_block(16, 16),
             
             nn.MaxPool2d(2,2), # 64 x 8 x 8
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
 
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(32, 32),
+            res_block(32, 32),
+            res_block(32, 32),
 
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(64, 64),
+            res_block(64, 64),
+            res_block(64, 64),
 
             nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(64),
@@ -463,8 +454,8 @@ def test():
 
 
     model = advanced_res().to(device) # !!!!!!! 
-    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.59, accuracy = 89.24%, )
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
 
     """
@@ -488,10 +479,10 @@ def test():
     )
     """
 
-    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=3e-3)        
+    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=3e-3)        
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
-        max_lr=3e-3,
+        max_lr=6e-3,
         steps_per_epoch=steps_per_epoch,
         epochs=total_epochs
     )
@@ -602,6 +593,8 @@ def test():
     
 
     save_checkpoint(last_epoch)
+
+    summary(model, input_size=(1, 3, 32, 32))
 
     plt.figure()
     plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
