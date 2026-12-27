@@ -274,7 +274,6 @@ class advanced_res(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
             res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
 
             nn.MaxPool2d(2,2), # 64 x 8 x 8
-            nn.Dropout2d(0.2),
 
             res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)),
             infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True), include_res=True), # 256 x 8 x 8
