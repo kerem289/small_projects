@@ -213,10 +213,10 @@ class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
             nn.ReLU(),
 
             conv_add([4,4,2,2], 4), # just for rescaling
-            infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
 
-            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
 
@@ -230,7 +230,7 @@ class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
             nn.Dropout2d(0.2),
 
             res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True), include_res=True), # 256 x 8 x 8
+            infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             
             nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
             nn.BatchNorm2d(256),
@@ -302,18 +302,18 @@ class small_network(nn.Module):
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            infer_block(3, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(3, 4, act_func=partial(nn.ReLU, inplace=True)),
             res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
             res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
 
-            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
 
             nn.MaxPool2d(2,2),
             
-            infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True)),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
@@ -321,12 +321,12 @@ class small_network(nn.Module):
             nn.MaxPool2d(2,2), # 64 x 8 x 8
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
 
-            infer_block(16, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(16, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             
-            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
@@ -378,12 +378,12 @@ class inverse(nn.Module):
 
             res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32),
-            res_block(32, 32),
+            res_block(32, 32, drop_rate=0.2),
             res_block(32, 32),
 
             res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64),
-            res_block(64, 64),
+            res_block(64, 64, drop_rate=0.2),
             res_block(64, 64),
 
             nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False),
@@ -393,7 +393,7 @@ class inverse(nn.Module):
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1), # B C 1 1
-            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            #PerPixelChannelMix(64, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
             nn.Linear(64, 10),
@@ -453,7 +453,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = advanced_res().to(device) # !!!!!!! 
+    model = inverse().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
@@ -479,7 +479,7 @@ def test():
     )
     """
 
-    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=3e-3)        
+    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=6e-3)
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
         max_lr=6e-3,
@@ -594,7 +594,9 @@ def test():
 
     save_checkpoint(last_epoch)
 
-    summary(model, input_size=(1, 3, 32, 32))
+    model_stats = summary(model, input_size=(1, 3, 32, 32), verbose=0)
+    with open("model_summary.txt", "w", encoding="utf-8") as f:
+        f.write(str(model_stats))
 
     plt.figure()
     plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
@@ -607,6 +609,82 @@ def test():
     plt.close()
 
 
+def eval():
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(device)
+
+    # pack_dataset("dataset/cifar10/cifar10/train", "dataset/cifar10_train.pt")
+    # pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
+
+    train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
+    train_images = train_data["images"].to(device)
+    train_labels = train_data["labels"].to(device)
+
+    test_data = torch.load("dataset/cifar10_test.pt", weights_only=True)
+    test_images = test_data["images"].to(device)
+    test_labels = test_data["labels"].to(device)
+
+    mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
+    train_transform = nn.Sequential(
+        K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
+        K.RandomHorizontalFlip(p=0.5),
+        K.RandomErasing(p=0.5, scale=(0.02, 0.2)),
+    ).to(device)
+    # milsoft midsoft
+    # --- Training & Checkpoint Config ---
+    total_epochs = 300
+    batch_size = 256
+    checkpoint_path = "models.pth"
+
+    num_train = train_images.size(0)
+    num_test = test_images.size(0)
+    steps_per_epoch = math.ceil(num_train / batch_size)
+
+
+    model = inverse().to(device) # !!!!!!! 
+    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    val_criterion = nn.CrossEntropyLoss()
+
+    model = advanced_res().to(device)
+    print(f"\nResuming from {checkpoint_path}...")
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+
+    model.load_state_dict(checkpoint["model_state_dict"])
+
+    start_epoch = checkpoint["epoch"]
+    xpoints = checkpoint["xpoints"]
+    training_loss_points = checkpoint["training_loss_points"]
+    validation_loss_points = checkpoint["validation_loss_points"]
+
+    
+    for epoch in range(0, 2):
+            model.eval()
+            correct = 0
+            total = 0
+            running_validation_loss = 0.0
+            with torch.no_grad():
+                for i in range(0, num_test, batch_size):
+                    images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+                    #images = test_images[i : i + batch_size].float() / 255.0
+                    labels = test_labels[i : i + batch_size]
+                    outputs = model(images)
+                    loss = val_criterion(outputs, labels)
+                    running_validation_loss += loss.detach() * images.size(0)
+                    _, predicted = torch.max(outputs.data, 1)
+                    total += labels.size(0)
+                    correct += (predicted == labels).sum().item()
+    
+            accuracy = 100 * correct / total
+            e_l = running_validation_loss.item() / len(test_labels)
+            validation_loss_points.append(e_l)
+            print(f"Epoch [{epoch + 1}/{total_epochs}] | Test Accuracy: {accuracy:.2f}%")
+    
+            last_epoch = epoch + 1
+            #if last_epoch % save_every == 0:
+            #    save_checkpoint(last_epoch)
+
 if __name__ == "__main__":
 
-    test()
+    eval()
