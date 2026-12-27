@@ -1,7 +1,7 @@
 import torch.nn as nn
 
 class res_block(nn.Module):
-    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU, drop_rate=0):
+    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU, drop_rate=0.0):
         super().__init__()
 
         self.conv1 = nn.Sequential(

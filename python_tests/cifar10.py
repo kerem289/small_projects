@@ -22,7 +22,9 @@ import os
 # nvidia-smi -q -d POWER
 # python3 -u -m python_tests.cifar10
 
-# vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/data/
+# 199.38.126.195  20846
+
+# vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/
 # vastai download: scp -P <PORT> root@<IP>:/workspace/model.pth ./
 # ssh root@SSH_HOST -p SSH_PORT
 
@@ -238,7 +240,7 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(64, 10),
+            nn.Linear(256, 10),
         )
 
 
