@@ -219,8 +219,8 @@ class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
 
             nn.MaxPool2d(2,2),
-
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
+            
             res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
             res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
 
@@ -256,41 +256,35 @@ class small_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            nn.Conv2d(3, 4, kernel_size=3, padding=1, stride=1, bias=False),
-            nn.BatchNorm2d(4),
-            nn.ReLU(),
-            conv_add([4,4,2,2], 4), # just for rescaling
-            
-            infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(3, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
             res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
 
             infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
             res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
+
             nn.MaxPool2d(2,2),
             
             infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
             res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
             
             nn.MaxPool2d(2,2), # 64 x 8 x 8
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
 
             infer_block(16, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             
             infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            
-            conv_add([4,4,2,2], 64),
+
             nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(64),
             nn.ReLU()
@@ -316,41 +310,35 @@ class inverse(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            nn.Conv2d(3, 4, kernel_size=3, padding=1, stride=1, bias=False),
-            nn.BatchNorm2d(4),
-            nn.ReLU(),
-            conv_add([4,4,2,2], 4), # just for rescaling
-            
+            res_block(3, 4, act_func=partial(nn.ReLU, inplace=True)),
             infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(4, 4, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(4, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
 
-            infer_block(4, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(8, 8, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(4, 8, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(8, 8, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+
             nn.MaxPool2d(2,2),
-            
-            infer_block(8, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
-            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
+
+            res_block(8, 16, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(16, 16, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             
             nn.MaxPool2d(2,2), # 64 x 8 x 8
+            res_block(16, 16, act_func=partial(nn.ReLU, inplace=True)),
 
-            infer_block(16, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
-            
-            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            nn.Dropout2d(0.2),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            
-            conv_add([4,4,2,2], 64),
+            res_block(16, 32, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(32, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+
+            res_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
+            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            infer_block(64, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+
             nn.Conv2d(64, 64, kernel_size=3, padding=1, stride=1, bias=False),
             nn.BatchNorm2d(64),
             nn.ReLU()
@@ -418,7 +406,8 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = res_network().to(device) # !!!!!!!
+    model = inverse().to(device) # !!!!!!! 
+    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= , accuracy = , )
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
 
@@ -566,16 +555,6 @@ def test():
     plt.legend()
     plt.grid(True, alpha=0.3)
     plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
-    plt.close()
-
-    # 2. Save Learning Rate Plot
-    plt.figure()
-    plt.plot(xpoints, lr_points, color="orange", label="Learning Rate")
-    plt.xlabel("Epoch")
-    plt.ylabel("LR")
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.savefig("lr_plot.png", dpi=300, bbox_inches="tight")
     plt.close()
 
 
