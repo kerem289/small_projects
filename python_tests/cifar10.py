@@ -264,8 +264,8 @@ class advanced_res(nn.Module):
             res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
             
             infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(128, 64, act_func=partial(nn.ReLU, inplace=True)),
 
             nn.MaxPool2d(2,2),
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)), # drop_rate = 0.2
