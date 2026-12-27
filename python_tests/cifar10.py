@@ -202,7 +202,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
+class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -304,7 +304,7 @@ class small_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
         x = self.classifier(x)
         return x
 
-class inverse(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
+class inverse(nn.Module):
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -409,7 +409,7 @@ def test():
     model = inverse().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= , accuracy = , )
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
-    val_criterion = nn.CrossEntropyLoss()
+    val_criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
 
     """
     optimizer = optim.SGD(
