@@ -1,17 +1,21 @@
 import torch.nn as nn
 
 class res_block(nn.Module):
-    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU):
+    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU, drop_rate=0):
         super().__init__()
 
-        self.conv = nn.Sequential(
+        self.conv1 = nn.Sequential(
             nn.Conv2d(in_dim, out_dim, kernel_size=3, stride=1, padding=1, bias=False),
             nn.BatchNorm2d(out_dim),
-            act_func(),
-            nn.Conv2d(out_dim, out_dim, kernel_size=3, stride=1, padding=1, bias=False),
-            nn.BatchNorm2d(out_dim),
+            act_func()
         )
 
+        self.conv2 = nn.Sequential(
+            nn.Conv2d(out_dim, out_dim, kernel_size=3, stride=1, padding=1, bias=False),
+            nn.BatchNorm2d(out_dim)
+        )
+
+        self.dropout = nn.Dropout2d(drop_rate)
         self.activation = act_func()
 
         self.shortcut = nn.Identity()
@@ -22,4 +26,8 @@ class res_block(nn.Module):
             )
 
     def forward(self, x):
-        return self.activation(self.shortcut(x) + self.conv(x))
+        residual = x
+        x = self.conv1(x)
+        x = self.dropout(x)
+        x = self.conv2(x)
+        return self.activation(self.shortcut(residual) + x)
