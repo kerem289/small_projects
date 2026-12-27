@@ -30,20 +30,40 @@ class infer_block(nn.Module):
         out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
         return self.act_f(out + self.residual(x))
 
-class depth_infer(nn.Module):
-    def __init__(self, in_dim: int, mid_dim: int, out_dim: int, act_func=nn.LeakyReLU, dropout = 0.0, include_res = False):
+
+class conv_block(nn.Module):
+    def __init__(self, in_dim: int, out_dim: int, kernel_s: int):
         super().__init__()
 
-        self.resize1 = nn.Conv2d(in_dim, mid_dim, kernel_size=1, padding=0, stride=1)
-        self.resize2 = nn.Conv2d(in_dim, mid_dim, kernel_size=1, padding=0, stride=1)
+        self.conv = nn.Conv2d(in_dim, out_dim, kernel_size=kernel_s, padding=1, stride=1, bias=False)
+        self.bn = nn.BatchNorm2d(out_dim)
+        self.activation = nn.ReLU()
+    
+    def forward(self, x):
+        return self.activation(self.bn(self.conv(x)))
+
+"""
+class depth_infer(nn.Module):
+    # 
+    def __init__(self, in_dim: int, mid_dim_3: int, out_dim_3: int, act_func=nn.LeakyReLU, dropout = 0.0, include_res = False):
+        super().__init__()
+
+
+        self.branch1 = nn.Sequential(
+            conv_block(in_dim, mid_dim_3, kernel_s=1),
+            conv_block(mid_dim_3, mid_dim_3, kernel_s=3),
+            conv_block(mid_dim_3, out_dim_3, kernel_s=1)
+        )
+
+        self.branch2  nn.Sequential(
+
+        )
         
-        self.act_f = act_func()
-        self.bn1 = nn.BatchNorm2d(out_dim)
-        self.bn2 = nn.BatchNorm2d(out_dim)
+        
 
         if not include_res:
             self.residual = Zero()
-        elif in_dim != out_dim:
+        else
             self.residual = nn.Sequential(
                 nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False),
                 nn.BatchNorm2d(out_dim),
@@ -54,6 +74,7 @@ class depth_infer(nn.Module):
     def forward(self, x):
         out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
         return self.act_f(out + self.residual(x))
+"""
 class PerPixelChannelMix(nn.Module):
     def __init__(self, in_channels: int, height: int, width: int, bias: bool = True):
         super().__init__()

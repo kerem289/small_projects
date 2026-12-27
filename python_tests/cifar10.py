@@ -251,13 +251,13 @@ class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
         x = self.classifier(x)
         return x
 
-class advanced_res(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
+class advanced_res(nn.Module):
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            infer_block(3, 4, act_func=partial(nn.ReLU, inplace=True), include_res=True),
+            res_block(3, 4, act_func=partial(nn.ReLU, inplace=True)),
 
             conv_add([4,4,2,2], 4), # just for rescaling
             infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
@@ -268,14 +268,14 @@ class advanced_res(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
             res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
 
             nn.MaxPool2d(2,2),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)), # drop_rate = 0.2
             
             infer_block(64, 128, act_func=partial(nn.ReLU, inplace=True), include_res=True),
             res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
 
             nn.MaxPool2d(2,2), # 64 x 8 x 8
-
-            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)),
+            
+            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True), drop_rate=0.2),
             infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True), include_res=True), # 256 x 8 x 8
             
             nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
