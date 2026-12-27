@@ -32,6 +32,9 @@ class res_block(nn.Module):
         x = self.conv2(x)
         return self.activation(self.shortcut(residual) + x)
 
+
+
+
 """
 class expand_res(nn.Module):
     def __init__(self, in_dim: int, mid_dim: int, act_func=nn.LeakyReLU, drop_rate=0.0):

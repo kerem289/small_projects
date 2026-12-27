@@ -257,30 +257,39 @@ class advanced_res(nn.Module):
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            res_block(3, 4, act_func=partial(nn.ReLU, inplace=True)),
+            conv_add([4,4,2,2], 3), # just for rescaling
+            conv_block(3, 4, kernel_s=3),
 
-            conv_add([4,4,2,2], 4), # just for rescaling
             infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
+
+            res_block(32, 32),
+            res_block(32, 32),
+            res_block(32, 32),
             
             infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(128, 64, act_func=partial(nn.ReLU, inplace=True)),
+
+            res_block(64, 64),
+            res_block(64, 64),
 
             nn.MaxPool2d(2,2),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)), # drop_rate = 0.2
+
+            res_block(64, 64),
+            res_block(64, 64),
             
             infer_block(64, 128, act_func=partial(nn.ReLU, inplace=True), include_res=True),
-            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
+
+            small_res(128, 64, 128),
+            small_res(128, 64, 128),
 
             nn.MaxPool2d(2,2), # 64 x 8 x 8
             
-            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True), drop_rate=0.2),
-            infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True), include_res=True), # 256 x 8 x 8
-            
-            nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
-            nn.BatchNorm2d(256),
-            nn.ReLU()
+            small_res(128, 64, 128),
+            small_res(128, 64, 128),
+
+            res_block(128, 256),
+
+            small_res(256, 64, 256),
+            small_res(256, 64, 256)
         )
 
         self.classifier = nn.Sequential(
@@ -297,7 +306,7 @@ class advanced_res(nn.Module):
         x = self.classifier(x)
         return x
 
-class small_network(nn.Module): # 94.5% accuracy with 400 epochs 2.4m param
+class small_network(nn.Module):
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -455,8 +464,8 @@ def test():
 
     model = advanced_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.59, accuracy = 89.24%, )
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
-    val_criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+    val_criterion = nn.CrossEntropyLoss()
 
     """
     optimizer = optim.SGD(
