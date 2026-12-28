@@ -260,7 +260,7 @@ class advanced_res(nn.Module):
             conv_add([4,4,2,2], 3), # just for rescaling
             #conv_block(3, 4, kernel_s=3),
             infer_block(3, 4),
-            
+
             res_block(4, 64),
 
             res_block(64, 64),
@@ -454,7 +454,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = inverse().to(device) # !!!!!!! 
+    model = advanced_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
     val_criterion = nn.CrossEntropyLoss()
