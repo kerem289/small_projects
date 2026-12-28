@@ -258,8 +258,9 @@ class advanced_res(nn.Module):
 
         self.network = nn.Sequential(
             conv_add([4,4,2,2], 3), # just for rescaling
-            conv_block(3, 4, kernel_s=3),
-
+            #conv_block(3, 4, kernel_s=3),
+            infer_block(3, 4),
+            
             res_block(4, 64),
 
             res_block(64, 64),
