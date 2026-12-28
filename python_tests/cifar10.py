@@ -22,7 +22,7 @@ import os
 # nvidia-smi -q -d POWER
 # python3 -u -m python_tests.cifar10
 
-# 199.38.126.195  20846
+# 88.248.195.123 50731
 
 # vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/
 # vastai download: scp -P <PORT> root@<IP>:/workspace/model.pth ./
@@ -265,7 +265,8 @@ class advanced_res(nn.Module):
 
             res_block(64, 64),
             small_res(64, 128, 64),
-            res_block(64, 64),
+            small_res(64, 128, 64),
+            #res_block(64, 64),
             
             nn.MaxPool2d(2,2),
 
