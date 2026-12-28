@@ -202,39 +202,43 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
+class advanced_res(nn.Module):
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
 
         self.network = nn.Sequential(
-            nn.Conv2d(3, 4, kernel_size=3, padding=1, stride=1, bias=False),
-            nn.BatchNorm2d(4),
-            nn.ReLU(),
+            conv_add([4,4,2,2], 3), # just for rescaling
+            #conv_block(3, 4, kernel_s=3),
+            fuse_infer_block(3, 4),
 
-            conv_add([4,4,2,2], 4), # just for rescaling
-            infer_block(4, 32, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(32, 32, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(4, 64),
 
-            infer_block(32, 64, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
-
-            nn.MaxPool2d(2,2),
-            res_block(64, 64, act_func=partial(nn.ReLU, inplace=True)),
+            res_block(64, 64),
+            res_block(64, 64),
+            res_block(64, 64),
+            #small_res(64, 128, 64),
+            #small_res(64, 128, 64),
+            #res_block(64, 64),
             
-            res_block(64, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
-            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)), # 64 x 16 x 16
+            nn.MaxPool2d(2,2),
+
+            res_block(64, 64),
+            res_block(64, 64, drop_rate=0.2),
+            res_block(64, 128),
+
+            small_res(128, 64, 128),
+            small_res(128, 64, 128),
 
             nn.MaxPool2d(2,2), # 64 x 8 x 8
-            nn.Dropout2d(0.2),
-
-            res_block(128, 128, act_func=partial(nn.ReLU, inplace=True)),
-            infer_block(128, 256, act_func=partial(nn.ReLU, inplace=True)), # 256 x 8 x 8
             
-            nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1, bias=False), # maybe groups = 2
-            nn.BatchNorm2d(256),
-            nn.ReLU()
+            small_res(128, 64, 128),
+            small_res(128, 64, 128),
+
+            res_block(128, 256),
+
+            small_res(256, 64, 256),
+            small_res(256, 64, 256)
         )
 
         self.classifier = nn.Sequential(
@@ -251,7 +255,7 @@ class res_network(nn.Module): # 95.3% accuracy with 400 epochs 2.4m param
         x = self.classifier(x)
         return x
 
-class advanced_res(nn.Module):
+class diff_res(nn.Module):
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -259,13 +263,15 @@ class advanced_res(nn.Module):
         self.network = nn.Sequential(
             conv_add([4,4,2,2], 3), # just for rescaling
             #conv_block(3, 4, kernel_s=3),
-            infer_block(3, 4),
+            fuse_infer_block(3, 4),
 
             res_block(4, 64),
 
             res_block(64, 64),
-            small_res(64, 128, 64),
-            small_res(64, 128, 64),
+            res_block(64, 64),
+            res_block(64, 64),
+            #small_res(64, 128, 64),
+            #small_res(64, 128, 64),
             #res_block(64, 64),
             
             nn.MaxPool2d(2,2),
@@ -280,8 +286,11 @@ class advanced_res(nn.Module):
             nn.MaxPool2d(2,2), # 64 x 8 x 8
             
             small_res(128, 64, 128),
+            small_res(128, 64, 128),
+
             res_block(128, 256),
 
+            small_res(256, 64, 256),
             small_res(256, 64, 256)
         )
 
@@ -408,14 +417,226 @@ class inverse(nn.Module):
         x = self.classifier(x)
         return x
 
+class testing(nn.Module):
+    def __init__(self):
+        super().__init__()
+        # 3 x 32 x 32
+
+        self.conv = fuse_infer_block(3, 8)
+
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1), # B C 1 1
+            #PerPixelChannelMix(64, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.Flatten(),
+            nn.Linear(8, 10),
+        )
+
+
+    def forward(self, x):
+        x = self.conv(x)
+        x = self.classifier(x)
+        return x
+
+def run_validation(model, device, batch_size):
+    model.eval()
+    correct = 0
+    total = 0
+    running_validation_loss = 0.0
+    val_criterion = nn.CrossEntropyLoss()
+
+    test_data = torch.load("dataset/cifar10_test.pt", weights_only=True)
+    test_images = test_data["images"].to(device)
+    test_labels = test_data["labels"].to(device)
+
+    num_test = test_images.size(0)
+
+    mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
+
+    with torch.no_grad():
+        for i in range(0, num_test, batch_size):
+            images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
+            #images = test_images[i : i + batch_size].float() / 255.0
+            labels = test_labels[i : i + batch_size]
+            outputs = model(images)
+            loss = val_criterion(outputs, labels)
+            running_validation_loss += loss.detach() * images.size(0)
+            _, predicted = torch.max(outputs.data, 1)
+            total += labels.size(0)
+            correct += (predicted == labels).sum().item()
+
+    accuracy = 100 * correct / total
+    e_l = running_validation_loss.item() / len(test_labels)
+
+    
+    print(f"Loss: {e_l:.4f} | Test Accuracy: {accuracy:.2f}%")
+
+def train_model():
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(device)
+
+    # pack_dataset("dataset/cifar10/cifar10/train", "dataset/cifar10_train.pt")
+    # pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
+
+    train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
+    train_images = train_data["images"].to(device)
+    train_labels = train_data["labels"].to(device)
+
+
+    mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
+    train_transform = nn.Sequential(
+        K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
+        K.RandomHorizontalFlip(p=0.5),
+        K.RandomErasing(p=0.5, scale=(0.02, 0.2)),
+    ).to(device)
+    # milsoft midsoft
+    # --- Training & Checkpoint Config ---
+    total_epochs = 300
+    batch_size = 256
+    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
+    resume = False              # Set True to load checkpoint
+    extend_with_linear = False  # Set True if extending past a finished cosine schedule
+    finetune_lr = 3e-4          # Starting LR when extending with LinearLR
+    save_every = 10             # Save checkpoint every N epochs
+    # ------------------------------------
+
+    os.makedirs(os.path.dirname(checkpoint_path), exist_ok=True)
+
+    num_train = train_images.size(0)
+    steps_per_epoch = math.ceil(num_train / batch_size)
+
+
+    model = testing().to(device) # !!!!!!! 
+    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
+
+
+    """
+    ! this is just bad
+    scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+        optimizer,
+        T_0=50 * steps_per_epoch,  # First restart after 50 epochs
+        T_mult=2,                  # Next cycles: 100 epochs, 200 epochs, etc.
+        eta_min=1e-6               # Optional: minimum LR at the end of each cycle
+    )
+    """
+
+    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=3e-3)
+    scheduler = optim.lr_scheduler.OneCycleLR(
+        optimizer, 
+        max_lr=6e-3,
+        steps_per_epoch=steps_per_epoch,
+        epochs=total_epochs
+    )
+
+    xpoints = []
+    training_loss_points = []
+    validation_loss_points = []
+    lr_points = []
+    start_epoch = 0
+
+    if resume and os.path.exists(checkpoint_path):
+        print(f"\nResuming from {checkpoint_path}...")
+        checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+
+        model.load_state_dict(checkpoint["model_state_dict"])
+        optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+
+        start_epoch = checkpoint["epoch"]
+        xpoints = checkpoint["xpoints"]
+        training_loss_points = checkpoint["training_loss_points"]
+        validation_loss_points = checkpoint["validation_loss_points"]
+
+        if extend_with_linear:
+            # Drop LR to a safe fine-tuning value and decay linearly over remaining epochs
+            for param_group in optimizer.param_groups:
+                param_group["lr"] = finetune_lr
+            remaining_steps = max(1, (total_epochs - start_epoch) * steps_per_epoch)
+            scheduler = optim.lr_scheduler.LinearLR(
+                optimizer, start_factor=1.0, end_factor=0.01, total_iters=remaining_steps
+            )
+            print(f"Extending with LinearLR from lr={finetune_lr} for {total_epochs - start_epoch} epochs.")
+        else:
+            # Restore exact CosineAnnealingLR position
+            scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+            print(f"Restored CosineAnnealingLR at epoch {start_epoch}, lr={optimizer.param_groups[0]['lr']:.6f}")
+    else:
+        print("\nStarting Training from scratch")
+
+    def save_checkpoint(next_epoch):
+        torch.save({
+            "epoch": next_epoch,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "xpoints": xpoints,
+            "training_loss_points": training_loss_points,
+            "validation_loss_points": validation_loss_points,
+        }, checkpoint_path)
+
+    last_epoch = start_epoch
+
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
+
+    for epoch in range(start_epoch, total_epochs):
+        xpoints.append(epoch)
+        model.train()
+        running_loss = 0.0
+        perm = torch.randperm(num_train, device=device)
+
+        for i in range(0, num_train, batch_size):
+            idx = perm[i : i + batch_size]
+            images = (train_images[idx].float() / 255.0 - mean) / std
+            #images = train_images[idx].float() / 255.0 - mean
+            images = train_transform(images)
+            labels = train_labels[idx]
+
+            optimizer.zero_grad()
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+            loss.backward()
+            optimizer.step()
+            scheduler.step()
+            running_loss += loss.detach() * images.size(0)
+
+        epoch_loss = running_loss.item() / len(train_labels)
+        training_loss_points.append(epoch_loss)
+
+        current_lr = optimizer.param_groups[0]["lr"]
+        lr_points.append(current_lr)
+        print(f"Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f}")
+
+        last_epoch = epoch + 1
+        #if last_epoch % save_every == 0:
+        #    save_checkpoint(last_epoch)
+
+    
+
+    save_checkpoint(last_epoch)
+
+    model_stats = summary(model, input_size=(1, 3, 32, 32), verbose=0)
+    with open("trained_models/cifar10_summary.txt", "w", encoding="utf-8") as f:
+        f.write(str(model_stats))
+
+    run_validation(model=model, device=device, batch_size=batch_size)
+
+    plt.figure()
+    plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.savefig("trained_models/lp.png", dpi=300, bbox_inches="tight")
+    plt.close()
+
+
 def test():
     """
-    changed optimizer
-    added random crop
-    moved dropout deeper into network
-    added scaling after maxpool
-    centered around 0
-    accuracy on 80 epochs went up from 90% to 91.5% and fixed overfitting issue
+    cutout/mixup
     """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
@@ -456,9 +677,9 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = advanced_res().to(device) # !!!!!!! 
+    model = diff_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
     val_criterion = nn.CrossEntropyLoss()
 
     """
@@ -612,16 +833,9 @@ def test():
     plt.close()
 
 
-def eval():
+def eval_load():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
-
-    # pack_dataset("dataset/cifar10/cifar10/train", "dataset/cifar10_train.pt")
-    # pack_dataset("dataset/cifar10/cifar10/test", "dataset/cifar10_test.pt")
-
-    train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
-    train_images = train_data["images"].to(device)
-    train_labels = train_data["labels"].to(device)
 
     test_data = torch.load("dataset/cifar10_test.pt", weights_only=True)
     test_images = test_data["images"].to(device)
@@ -629,38 +843,22 @@ def eval():
 
     mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
     std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
-    train_transform = nn.Sequential(
-        K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
-        K.RandomHorizontalFlip(p=0.5),
-        K.RandomErasing(p=0.5, scale=(0.02, 0.2)),
-    ).to(device)
-    # milsoft midsoft
-    # --- Training & Checkpoint Config ---
+
     total_epochs = 300
     batch_size = 256
-    checkpoint_path = "models.pth"
+    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
 
-    num_train = train_images.size(0)
     num_test = test_images.size(0)
-    steps_per_epoch = math.ceil(num_train / batch_size)
 
-
-    model = inverse().to(device) # !!!!!!! 
-    #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    model = testing().to(device) # !!!!!!!
     val_criterion = nn.CrossEntropyLoss()
 
-    model = advanced_res().to(device)
     print(f"\nResuming from {checkpoint_path}...")
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
 
     model.load_state_dict(checkpoint["model_state_dict"])
 
-    start_epoch = checkpoint["epoch"]
-    xpoints = checkpoint["xpoints"]
-    training_loss_points = checkpoint["training_loss_points"]
     validation_loss_points = checkpoint["validation_loss_points"]
-
     
     for epoch in range(0, 2):
             model.eval()
@@ -668,9 +866,9 @@ def eval():
             total = 0
             running_validation_loss = 0.0
             with torch.no_grad():
+                model.conv.get_equivalent()
                 for i in range(0, num_test, batch_size):
                     images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
-                    #images = test_images[i : i + batch_size].float() / 255.0
                     labels = test_labels[i : i + batch_size]
                     outputs = model(images)
                     loss = val_criterion(outputs, labels)
@@ -683,11 +881,13 @@ def eval():
             e_l = running_validation_loss.item() / len(test_labels)
             validation_loss_points.append(e_l)
             print(f"Epoch [{epoch + 1}/{total_epochs}] | Test Accuracy: {accuracy:.2f}%")
-    
-            last_epoch = epoch + 1
-            #if last_epoch % save_every == 0:
-            #    save_checkpoint(last_epoch)
+
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
+    #summary(model, input_size=(1, 3, 32, 32))
 
 if __name__ == "__main__":
 
-    test()
+    eval_load()

@@ -1,35 +1,96 @@
 import torch.nn as nn
 import torch
-
+import torch.nn.functional as F
 class Zero(nn.Module):
     def forward(self, x):
         return 0
 
-class infer_block(nn.Module): # you can condense this into a single block. Work on that after training (pruning)
+class infer_block(nn.Module): # you can merge this into a single block. Work on that after training (pruning)
     def __init__(self, in_dim: int, out_dim: int, act_func=nn.ReLU):
         super().__init__()
 
         self.conv1 = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=False)
-
-        self.act_f = act_func()
         self.bn1 = nn.BatchNorm2d(out_dim)
 
-        
-        if in_dim != out_dim:
-            self.residual = nn.Sequential(
-                nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False),
-                nn.BatchNorm2d(out_dim),
-            )
-        else:
-            self.residual = nn.Identity()
+        self.conv2 = nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_dim)
+
+        self.act_f = act_func()
     
     def forward(self, x):
-        out = self.bn1(self.conv1(x))
-        return self.act_f(out + self.residual(x))
+        out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
+        return self.act_f(out)
 
     def get_equivalent(self):
         pass
 
+
+class fuse_infer_block(nn.Module):
+    def __init__(self, in_dim: int, out_dim: int, deploy = False, act_func=nn.ReLU):
+        super().__init__()
+
+        # [out_dim, in_dim, kernel_height, kernel_width]
+        # [out_dim]
+
+        self.deploy = deploy
+
+        if self.deploy:
+            self.fused_conv = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=True)
+        else:
+            self.conv1 = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=False)
+            self.bn1 = nn.BatchNorm2d(out_dim)
+
+            self.conv2 = nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False)
+            self.bn2 = nn.BatchNorm2d(out_dim)
+
+        self.act_f = act_func()
+    
+    def forward(self, x):
+        if self.deploy:
+            return self.act_f(self.fused_conv(x))
+        else:
+            out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
+            return self.act_f(out)        
+
+    def pad_weights(self, weight, kernel_size=3):
+        h, w = weight.shape[-2], weight.shape[-1]
+        pad_h = max(0, kernel_size - h)
+        pad_w = max(0, kernel_size - w)
+
+        pad_top = pad_h // 2
+        pad_bottom = pad_h - pad_top
+        pad_left = pad_w // 2
+        pad_right = pad_w - pad_left
+
+        # bias = [out_dim, 1, 1, 1]
+        # weight = [out_dim, in_dim, kernel_in, kernel_in]
+
+
+        return F.pad(weight, (pad_left, pad_right, pad_top, pad_bottom), mode='constant', value=0)
+
+    def _fuse_bn_tensor(self, conv, bn):
+        std = (bn.running_var + bn.eps).sqrt()
+        t = (bn.weight / std).reshape(-1, 1, 1, 1)
+        return conv.weight * t, bn.bias - bn.running_mean * bn.weight / std
+
+    def get_equivalent_kernel_bias(self):
+        k_1, b_1 = self._fuse_bn_tensor(self.conv1, self.bn1)
+        k_2, b_2 = self._fuse_bn_tensor(self.conv2, self.bn2)
+        kernel_1 = self.pad_weights(k_1, 3)
+        kernel_2 = self.pad_weights(k_2, 3)
+
+        return kernel_1 + kernel_2, b_1 + b_2
+
+    def get_equivalent(self):
+        if self.deploy:
+            return
+        self.deploy = True
+        deploy_k, deploy_b = self.get_equivalent_kernel_bias()
+        self.fused_conv = nn.Conv2d(self.conv1.in_channels, self.conv1.out_channels, kernel_size=3, padding=1, stride=1, bias=True).to(deploy_k.device, dtype=deploy_k.dtype)
+        self.fused_conv.weight.data.copy_(deploy_k)
+        self.fused_conv.bias.data.copy_(deploy_b)
+        del self.conv1, self.conv2, self.bn1, self.bn2
+        self.deploy = True
 
 class conv_block(nn.Module):
     def __init__(self, in_dim: int, out_dim: int, kernel_s: int = 3):
