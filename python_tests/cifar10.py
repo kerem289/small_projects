@@ -270,6 +270,7 @@ class advanced_res(nn.Module):
             
             nn.MaxPool2d(2,2),
 
+            res_block(64, 64),
             res_block(64, 64, drop_rate=0.2),
             res_block(64, 128),
 
@@ -285,11 +286,11 @@ class advanced_res(nn.Module):
         )
 
         self.classifier = nn.Sequential(
-            #nn.AdaptiveAvgPool2d(1), # B C 1 1
-            PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.AdaptiveAvgPool2d(1), # B C 1 1
+            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
-            nn.Linear(64, 10),
+            nn.Linear(256, 10),
         )
 
 
@@ -481,7 +482,7 @@ def test():
     )
     """
 
-    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=6e-3)
+    optimizer = optim.AdamW(model.parameters(), lr=6e-3, weight_decay=3e-3)
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
         max_lr=6e-3,
@@ -597,7 +598,7 @@ def test():
     save_checkpoint(last_epoch)
 
     model_stats = summary(model, input_size=(1, 3, 32, 32), verbose=0)
-    with open("model_summary.txt", "w", encoding="utf-8") as f:
+    with open("trained_models/cifar10_summary.txt", "w", encoding="utf-8") as f:
         f.write(str(model_stats))
 
     plt.figure()
@@ -607,7 +608,7 @@ def test():
     plt.ylabel("Loss")
     plt.legend()
     plt.grid(True, alpha=0.3)
-    plt.savefig("loss_plot.png", dpi=300, bbox_inches="tight")
+    plt.savefig("trained_models/lp.png", dpi=300, bbox_inches="tight")
     plt.close()
 
 

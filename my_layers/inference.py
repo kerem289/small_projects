@@ -6,7 +6,7 @@ class Zero(nn.Module):
         return 0
 
 class infer_block(nn.Module): # you can condense this into a single block. Work on that after training (pruning)
-    def __init__(self, in_dim: int, out_dim: int, act_func=nn.LeakyReLU):
+    def __init__(self, in_dim: int, out_dim: int, act_func=nn.ReLU):
         super().__init__()
 
         self.conv1 = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=False)
@@ -103,7 +103,7 @@ class PerPixelChannelMix(nn.Module):
 
 
 class small_res(nn.Module):
-    def __init__(self, in_dim: int, mid_dim:int, out_dim: int, act_func=nn.LeakyReLU):
+    def __init__(self, in_dim: int, mid_dim:int, out_dim: int, act_func=nn.ReLU):
         super().__init__()
 
         self.resize1 = resize_block(in_dim, mid_dim)
