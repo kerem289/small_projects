@@ -238,7 +238,7 @@ class advanced_res(nn.Module):
             res_block(128, 256),
 
             small_res(256, 64, 256),
-            small_res(256, 64, 256),
+            small_res(256, 64, 256)
         )
 
         self.classifier = nn.Sequential(
@@ -664,7 +664,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = advanced_res().to(device) # !!!!!!! 
+    model = diff_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
     val_criterion = nn.CrossEntropyLoss()
