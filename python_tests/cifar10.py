@@ -260,12 +260,15 @@ class diff_res(nn.Module):
         super().__init__()
 
         self.conv1 = fuse_infer_block(3, 64)
-        #self.conv2 = fuse_infer_block(64, 64)
-        self.conv3 = fuse_infer_block(64, 128)
-        #self.conv4 = fuse_infer_block(128, 128)
-        #self.conv5 = fuse_infer_block(128, 128)
-        self.conv6 = fuse_infer_block(128, 256)
-        #self.conv7 = fuse_infer_block(256, 256)
+        self.conv2 = fuse_infer_block(64, 64)
+        self.conv3 = fuse_infer_block(64, 64)
+        self.conv4 = fuse_infer_block(64, 128)
+        self.conv5 = fuse_infer_block(128, 128)
+        self.conv6 = fuse_infer_block(128, 128)
+        self.conv7 = fuse_infer_block(128, 256)
+        self.conv8 = fuse_infer_block(256, 256)
+
+        self.dropout = nn.Dropout2d(0.2)
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
@@ -277,12 +280,15 @@ class diff_res(nn.Module):
 
     def forward(self, x):
         x = self.conv1(x)
-        #x = self.conv2(x)
+        x = self.conv2(x)
         x = self.conv3(x)
-        #x = self.conv4(x)
-        #x = self.conv5(x)
+        x = self.conv4(x)
+        x = self.dropout(x)
+        x = self.conv5(x)
         x = self.conv6(x)
-        #x = self.conv7(x)
+        x = self.conv7(x)
+        x = self.dropout(x)
+        x = self.conv8(x)
         x = self.classifier(x)
         return x
 
