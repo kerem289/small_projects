@@ -279,10 +279,10 @@ class diff_res(nn.Module):
         x = self.conv1(x)
         #x = self.conv2(x)
         x = self.conv3(x)
-        x = self.conv4(x)
-        x = self.conv5(x)
+        #x = self.conv4(x)
+        #x = self.conv5(x)
         x = self.conv6(x)
-        x = self.conv7(x)
+        #x = self.conv7(x)
         x = self.classifier(x)
         return x
 
