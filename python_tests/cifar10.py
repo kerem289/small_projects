@@ -258,7 +258,7 @@ class advanced_res(nn.Module):
 class diff_res(nn.Module):
     def __init__(self):
         super().__init__()
-
+        self.rescale = conv_add([2,2,4,4], 3)
         self.conv1 = fuse_infer_block(3, 64)
         self.conv2 = fuse_infer_block(64, 64)
         self.conv3 = fuse_infer_block(64, 64)
@@ -280,6 +280,7 @@ class diff_res(nn.Module):
         )
 
     def forward(self, x):
+        x = self.rescale(x)
         x = self.conv1(x)
         x = self.conv2(x)
         x = self.conv3(x)
