@@ -22,7 +22,7 @@ import os
 # nvidia-smi -q -d POWER
 # python3 -u -m python_tests.cifar10
 
-# 87.192.102.26 30534
+# 180.189.55.38 49736
 
 # vastai upload: scp -P <SSH_PORT> ./dataset/cifar10_test.pt root@<SSH_IP>:/workspace/
 # vastai download: scp -P <PORT> root@<IP>:/workspace/model.pth ./
@@ -238,7 +238,7 @@ class advanced_res(nn.Module):
             res_block(128, 256),
 
             small_res(256, 64, 256),
-            small_res(256, 64, 256)
+            small_res(256, 64, 256),
         )
 
         self.classifier = nn.Sequential(
@@ -260,10 +260,12 @@ class diff_res(nn.Module):
         super().__init__()
 
         self.conv1 = fuse_infer_block(3, 64)
-        self.conv2 = fuse_infer_block(64, 64)
+        #self.conv2 = fuse_infer_block(64, 64)
         self.conv3 = fuse_infer_block(64, 128)
-        self.conv4 = fuse_infer_block(128, 128)
-        self.conv5 = fuse_infer_block(128, 256)
+        #self.conv4 = fuse_infer_block(128, 128)
+        #self.conv5 = fuse_infer_block(128, 128)
+        self.conv6 = fuse_infer_block(128, 256)
+        #self.conv7 = fuse_infer_block(256, 256)
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
@@ -275,10 +277,12 @@ class diff_res(nn.Module):
 
     def forward(self, x):
         x = self.conv1(x)
-        x = self.conv2(x)
+        #x = self.conv2(x)
         x = self.conv3(x)
         x = self.conv4(x)
         x = self.conv5(x)
+        x = self.conv6(x)
+        x = self.conv7(x)
         x = self.classifier(x)
         return x
 
@@ -820,11 +824,11 @@ def eval_load():
 
     total_epochs = 300
     batch_size = 256
-    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
+    checkpoint_path = "trained_models/cifar_957.pth"
 
     num_test = test_images.size(0)
 
-    model = testing().to(device) # !!!!!!!
+    model = advanced_res().to(device) # !!!!!!!
     val_criterion = nn.CrossEntropyLoss()
 
     print(f"\nResuming from {checkpoint_path}...")
