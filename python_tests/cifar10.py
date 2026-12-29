@@ -864,4 +864,4 @@ def eval_load():
 
 if __name__ == "__main__":
 
-    eval_load()
+    test()
