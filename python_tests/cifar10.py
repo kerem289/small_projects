@@ -269,6 +269,7 @@ class diff_res(nn.Module):
         self.conv8 = fuse_infer_block(256, 256)
 
         self.dropout = nn.Dropout2d(0.2)
+        self.maxpool = nn.MaxPool2d(2,2)
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
@@ -282,12 +283,13 @@ class diff_res(nn.Module):
         x = self.conv1(x)
         x = self.conv2(x)
         x = self.conv3(x)
+        x = self.maxpool(x)
         x = self.conv4(x)
-        x = self.dropout(x)
         x = self.conv5(x)
-        x = self.conv6(x)
-        x = self.conv7(x)
         x = self.dropout(x)
+        x = self.conv6(x)
+        x = self.maxpool(x)
+        x = self.conv7(x)
         x = self.conv8(x)
         x = self.classifier(x)
         return x
@@ -661,7 +663,7 @@ def test():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = diff_res().to(device) # !!!!!!! 
+    model = advanced_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
     val_criterion = nn.CrossEntropyLoss()
