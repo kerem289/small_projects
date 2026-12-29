@@ -884,10 +884,10 @@ if __name__ == "__main__":
     model_path = "trained_models/cifar10_948_diff.pth"
     model = load_model(device, model_path)
 
-    #plot_ones_activations_3d(model, input_shape=(1, 3, 32, 32), use_abs=False, use_mean=False)
+    plot_ones_activations_grid(model, input_shape=(1, 3, 32, 32), use_abs=False, use_mean=False)
 
     
-    structured_prune_model(model, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
+    #structured_prune_model(model, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
 
 
 def unstructured_pruning():
