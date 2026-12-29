@@ -258,53 +258,27 @@ class advanced_res(nn.Module):
 class diff_res(nn.Module):
     def __init__(self):
         super().__init__()
-        # 3 x 32 x 32
 
-        self.network = nn.Sequential(
-            conv_add([4,4,2,2], 3), # just for rescaling
-            #conv_block(3, 4, kernel_s=3),
-            fuse_infer_block(3, 4),
-
-            res_block(4, 64),
-
-            res_block(64, 64),
-            res_block(64, 64),
-            res_block(64, 64),
-            #small_res(64, 128, 64),
-            #small_res(64, 128, 64),
-            #res_block(64, 64),
-            
-            nn.MaxPool2d(2,2),
-
-            res_block(64, 64),
-            res_block(64, 64, drop_rate=0.2),
-            res_block(64, 128),
-
-            small_res(128, 64, 128),
-            small_res(128, 64, 128),
-
-            nn.MaxPool2d(2,2), # 64 x 8 x 8
-            
-            small_res(128, 64, 128),
-            small_res(128, 64, 128),
-
-            res_block(128, 256),
-
-            small_res(256, 64, 256),
-            small_res(256, 64, 256)
-        )
+        self.conv1 = fuse_infer_block(3, 64)
+        self.conv2 = fuse_infer_block(64, 64)
+        self.conv3 = fuse_infer_block(64, 128)
+        self.conv4 = fuse_infer_block(128, 128)
+        self.conv5 = fuse_infer_block(128, 256)
 
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), # B C 1 1
-            #PerPixelChannelMix(256, 8, 8, False), # B 1 H W = B x 1 x 8 x 8
+            nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
+            # PerPixelChannelMix(256, 8, 8, False),  # B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
             nn.Linear(256, 10),
         )
 
-
     def forward(self, x):
-        x = self.network(x)
+        x = self.conv1(x)
+        x = self.conv2(x)
+        x = self.conv3(x)
+        x = self.conv4(x)
+        x = self.conv5(x)
         x = self.classifier(x)
         return x
 
@@ -507,7 +481,7 @@ def train_model():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = testing().to(device) # !!!!!!! 
+    model = diff_res().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
 
