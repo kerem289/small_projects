@@ -3,25 +3,40 @@ import torch.nn as nn
 import torch.nn.utils.prune as prune
 import torchvision
 from torchvision.models import ResNet18_Weights
+import copy
 
 """
 this removes small values that contribute little to the final outcome
 """
 class SimplePruner:
-    def __init__(self, model, pruning_rate=0.3):
+    """
+    ! unstructured pruning (masks out values, does not change channel size)
+    """
+
+    def __init__(self, model, conv_pruning_rate=0.3, linear_pruning_rate=0.3):
         self.model = model
-        self.pruning_rate = pruning_rate
+        self.conv_pruning_rate = conv_pruning_rate
+        self.linear_pruning_rate = linear_pruning_rate
 
     def apply_magnitude_pruning(self):
-        """Apply L1 unstructured pruning to all linear and conv layers."""
+        """Apply L1 unstructured pruning with separate rates for Conv2d and Linear layers."""
         for name, module in self.model.named_modules():
-            if isinstance(module, (nn.Linear, nn.Conv2d)):
-                prune.l1_unstructured(
-                    module,
-                    name='weight',
-                    amount=self.pruning_rate
-                )
-                print(f"Pruned {name}: {self.get_sparsity(module):.2%} sparse")
+            if isinstance(module, nn.Conv2d):
+                rate = self.conv_pruning_rate
+            elif isinstance(module, nn.Linear):
+                rate = self.linear_pruning_rate
+            else:
+                continue
+
+            if rate <= 0.0:
+                continue
+
+            prune.l1_unstructured(
+                module,
+                name="weight",
+                amount=rate,
+            )
+            print(f"Pruned {name}: {self.get_sparsity(module):.2%} sparse")
 
     def get_sparsity(self, module):
         """Calculate the sparsity of a module's weights."""
@@ -33,21 +48,21 @@ class SimplePruner:
     def remove_pruning_reparametrization(self):
         """Make pruning permanent by removing the forward hooks."""
         for name, module in self.model.named_modules():
-            if isinstance(module, (nn.Linear, nn.Conv2d)):
+            if isinstance(module, (nn.Conv2d, nn.Linear)):
                 try:
-                    prune.remove(module, 'weight')
+                    prune.remove(module, "weight")
                 except ValueError:
                     pass  # Module was not pruned
 
 # Example usage
 
 # print(list(module.named_parameters()))
+"""
 weights = ResNet18_Weights.DEFAULT
 model = torchvision.models.resnet18(weights=weights)
-pruner = SimplePruner(model, pruning_rate=0.5)
+pruner = SimplePruner(model, pruning_rate=0.2)
 pruner.apply_magnitude_pruning()
-
-
+"""
 
 # !!! --------------------------- custom:
 
@@ -99,10 +114,45 @@ class ThresholdPruner:
                 module.weight.data *= self.masks[name]
 
 # Example: Prune 70% of weights globally
+"""
 weights = ResNet18_Weights.DEFAULT
 model = torchvision.models.resnet18(weights=weights)
 pruner = ThresholdPruner(model)
 threshold = pruner.apply_global_pruning(target_sparsity=0.7)
 print(f"Global pruning threshold: {threshold:.6f}")
+"""
+
+def prune_model(model, conv_pruning_rate = 0.3, linear_pruning_rate = 0.1, accuracy_sacrifice = 0.0, testing = None, device=None, batch_size=128):
 
 
+    if accuracy_sacrifice == 0.0:
+        pruner = SimplePruner(model, linear_pruning_rate)
+        pruner.apply_magnitude_pruning()
+        return model, copy.deepcopy(model), [], []
+    else:
+        pruner = SimplePruner(model, 0.0, linear_pruning_rate)
+        initial_accuracy = testing(model, device, batch_size)
+        pruning_increase = 0.01
+
+        max_accuracy = initial_accuracy
+        max_model = copy.deepcopy(model)
+        current_accuracy = initial_accuracy
+
+        rates = [0.0]
+        accuracies = [initial_accuracy]
+
+        while (initial_accuracy - current_accuracy < accuracy_sacrifice) and (pruner.conv_pruning_rate + pruning_increase < 1.0):
+            pruner.remove_pruning_reparametrization()
+
+            pruner.conv_pruning_rate = round(pruner.conv_pruning_rate + pruning_increase, 4)
+            pruner.apply_magnitude_pruning()
+            current_accuracy = testing(model, device, batch_size)
+            if current_accuracy > max_accuracy:
+                max_accuracy = current_accuracy
+                max_model = copy.deepcopy(model)
+            
+            rates.append(pruner.conv_pruning_rate)
+            accuracies.append(current_accuracy)
+
+
+    return model, max_model, rates, accuracies

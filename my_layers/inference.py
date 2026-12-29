@@ -134,7 +134,7 @@ class depth_infer(nn.Module):
     def forward(self, x):
         br1 = self.branch1(x)
         br2 = self.branch2(x)
-        return br1 + br2
+        return torch.cat([br1, br2], dim=1)
 
 class PerPixelChannelMix(nn.Module):
     def __init__(self, in_channels: int, height: int, width: int, bias: bool = True):

@@ -17,6 +17,7 @@ from functools import partial
 from my_layers.res_block import *
 from my_layers.inference import *
 from torchinfo import summary
+from pruning.internet_example import *
 import os
 
 # nvidia-smi -q -d POWER
@@ -202,7 +203,7 @@ class cnn_model(nn.Module):  # OVERFITTING FINAL BOSS 89% accuracy
         x = self.classifier(x) # classifier
         return x
 
-class advanced_res(nn.Module):
+class advanced_res(nn.Module): # 95.6 - 95.7% accurarcy 2M parameters
     def __init__(self):
         super().__init__()
         # 3 x 32 x 32
@@ -217,10 +218,7 @@ class advanced_res(nn.Module):
             res_block(64, 64),
             res_block(64, 64),
             res_block(64, 64),
-            #small_res(64, 128, 64),
-            #small_res(64, 128, 64),
-            #res_block(64, 64),
-            
+
             nn.MaxPool2d(2,2),
 
             res_block(64, 64),
@@ -238,7 +236,7 @@ class advanced_res(nn.Module):
             res_block(128, 256),
 
             small_res(256, 64, 256),
-            small_res(256, 64, 256)
+            small_res(256, 64, 256) # adding this does not improve the model
         )
 
         self.classifier = nn.Sequential(
@@ -255,18 +253,18 @@ class advanced_res(nn.Module):
         x = self.classifier(x)
         return x
 
-class diff_res(nn.Module):
-    def __init__(self):
+class diff_res(nn.Module): # 94.8% accuracy, faster training + faster inference + 1.3M parameters
+    def __init__(self, deploy=False):
         super().__init__()
         self.rescale = conv_add([2,2,4,4], 3)
-        self.conv1 = fuse_infer_block(3, 64)
-        self.conv2 = fuse_infer_block(64, 64)
-        self.conv3 = fuse_infer_block(64, 64)
-        self.conv4 = fuse_infer_block(64, 128)
-        self.conv5 = fuse_infer_block(128, 128)
-        self.conv6 = fuse_infer_block(128, 128)
-        self.conv7 = fuse_infer_block(128, 256)
-        self.conv8 = fuse_infer_block(256, 256)
+        self.conv1 = fuse_infer_block(3, 64, deploy=deploy)
+        self.conv2 = fuse_infer_block(64, 64, deploy=deploy)
+        self.conv3 = fuse_infer_block(64, 64, deploy=deploy)
+        self.conv4 = fuse_infer_block(64, 128, deploy=deploy)
+        self.conv5 = fuse_infer_block(128, 128, deploy=deploy)
+        self.conv6 = fuse_infer_block(128, 128, deploy=deploy)
+        self.conv7 = fuse_infer_block(128, 256, deploy=deploy)
+        self.conv8 = fuse_infer_block(256, 256, deploy=deploy)
 
         self.dropout = nn.Dropout2d(0.2)
         self.maxpool = nn.MaxPool2d(2,2)
@@ -457,6 +455,7 @@ def run_validation(model, device, batch_size):
 
     
     print(f"Loss: {e_l:.4f} | Test Accuracy: {accuracy:.2f}%")
+    return accuracy
 
 def train_model():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -831,13 +830,12 @@ def eval_load():
     mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
     std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
 
-    total_epochs = 300
     batch_size = 256
-    checkpoint_path = "trained_models/cifar_957.pth"
+    checkpoint_path = "trained_models/cifar10_948_diff.pth"
 
     num_test = test_images.size(0)
 
-    model = advanced_res().to(device) # !!!!!!!
+    model = diff_res().to(device) # !!!!!!!
     val_criterion = nn.CrossEntropyLoss()
 
     print(f"\nResuming from {checkpoint_path}...")
@@ -853,7 +851,7 @@ def eval_load():
             total = 0
             running_validation_loss = 0.0
             with torch.no_grad():
-                model.conv.get_equivalent()
+                # model.conv1.get_equivalent()
                 for i in range(0, num_test, batch_size):
                     images = (test_images[i : i + batch_size].float() / 255.0 - mean) / std
                     labels = test_labels[i : i + batch_size]
@@ -867,14 +865,60 @@ def eval_load():
             accuracy = 100 * correct / total
             e_l = running_validation_loss.item() / len(test_labels)
             validation_loss_points.append(e_l)
-            print(f"Epoch [{epoch + 1}/{total_epochs}] | Test Accuracy: {accuracy:.2f}%")
+            print(f"Test Accuracy: {accuracy:.2f}%")
 
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Total parameters: {total_params:,}")
     print(f"Trainable parameters: {trainable_params:,}")
-    #summary(model, input_size=(1, 3, 32, 32))
+    summary(model, input_size=(1, 3, 32, 32))
+
+def load_model(device, model_path):
+    model = diff_res(deploy=True).to(device)
+    checkpoint = torch.load(model_path, map_location=device, weights_only=True)
+    model.load_state_dict(checkpoint)
+    
+    return model
 
 if __name__ == "__main__":
 
-    test()
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(device)
+    model_path = "trained_models/cifar10_948_diff.pth"
+    model = load_model(device, model_path)
+    model, max_model, rates, accuracies = prune_model(model, 0.2, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
+    
+    run_validation(model, device, 256)
+    run_validation(max_model, device, 256)
+    #print(model.conv1.fused_conv.weight_mask)
+
+    plt.figure(figsize=(8, 5))
+    plt.plot([r * 100 for r in rates], accuracies, marker="o", linewidth=2, label="Test Accuracy")
+
+    plt.title("Pruning Rate vs. Model Accuracy")
+    plt.xlabel("Pruning Rate (%)")
+    plt.ylabel("Accuracy")
+    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("pruning_vs_accuracy.png", dpi=150)  # saves to file
+    plt.show()
+
+
+
+
+
+
+
+    # mask = model.conv1.fused_conv.weight_mask.detach().cpu()
+    """
+    print(mask.ndim)
+    print(mask.shape)
+    slice_2d = mask[0, 0] if mask.ndim == 4 else mask[0] if mask.ndim == 3 else mask
+
+    plt.figure(figsize=(5, 5))
+    plt.imshow(slice_2d, cmap="gray", vmin=0, vmax=1)
+    plt.colorbar(label="Mask Value")
+    plt.title("Mask Visualization")
+    plt.show()
+    """
