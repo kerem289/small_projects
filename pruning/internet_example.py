@@ -122,7 +122,7 @@ threshold = pruner.apply_global_pruning(target_sparsity=0.7)
 print(f"Global pruning threshold: {threshold:.6f}")
 """
 
-def prune_model(model, conv_pruning_rate = 0.3, linear_pruning_rate = 0.1, accuracy_sacrifice = 0.0, testing = None, device=None, batch_size=128):
+def unstructured_prune_model(model, conv_pruning_rate = 0.3, linear_pruning_rate = 0.1, accuracy_sacrifice = 0.0, testing = None, device=None, batch_size=128):
 
 
     if accuracy_sacrifice == 0.0:

@@ -18,6 +18,8 @@ from my_layers.res_block import *
 from my_layers.inference import *
 from torchinfo import summary
 from pruning.internet_example import *
+from pruning.structured_pruning import *
+from analyze.visualize_layers import *
 import os
 
 # nvidia-smi -q -d POWER
@@ -271,7 +273,7 @@ class diff_res(nn.Module): # 94.8% accuracy, faster training + faster inference 
 
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
-            # PerPixelChannelMix(256, 8, 8, False),  # B x 1 x 8 x 8
+            #PerPixelChannelMix(256, 8, 8, False),  # B x 1 x 8 x 8
             nn.Flatten(),
             nn.Dropout(0.2),
             nn.Linear(256, 10),
@@ -480,7 +482,7 @@ def train_model():
     # --- Training & Checkpoint Config ---
     total_epochs = 300
     batch_size = 256
-    checkpoint_path = "trained_models/cifar10_checkpoint.pth"
+    checkpoint_path = "trained_models/cifar10_checkpoint_pixel.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
     finetune_lr = 3e-4          # Starting LR when extending with LinearLR
@@ -596,11 +598,7 @@ def train_model():
         lr_points.append(current_lr)
         print(f"Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f}")
 
-        last_epoch = epoch + 1
-        #if last_epoch % save_every == 0:
-        #    save_checkpoint(last_epoch)
-
-    
+        last_epoch = epoch + 1    
 
     save_checkpoint(last_epoch)
 
@@ -881,16 +879,29 @@ def load_model(device, model_path):
     return model
 
 if __name__ == "__main__":
-
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
     model_path = "trained_models/cifar10_948_diff.pth"
     model = load_model(device, model_path)
-    model, max_model, rates, accuracies = prune_model(model, 0.2, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
+
+    #plot_ones_activations_3d(model, input_shape=(1, 3, 32, 32), use_abs=False, use_mean=False)
+
     
+    structured_prune_model(model, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
+
+
+def unstructured_pruning():
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(device)
+    model_path = "trained_models/cifar10_948_diff.pth"
+    model = load_model(device, model_path)
+    model.eval()
+
+    exit(0)
+
+    model, max_model, rates, accuracies = unstructured_prune_model(model, 0.2, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
     run_validation(model, device, 256)
     run_validation(max_model, device, 256)
-    #print(model.conv1.fused_conv.weight_mask)
 
     plt.figure(figsize=(8, 5))
     plt.plot([r * 100 for r in rates], accuracies, marker="o", linewidth=2, label="Test Accuracy")
@@ -903,7 +914,6 @@ if __name__ == "__main__":
     plt.tight_layout()
     plt.savefig("pruning_vs_accuracy.png", dpi=150)  # saves to file
     plt.show()
-
 
 
 
