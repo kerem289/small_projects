@@ -126,7 +126,7 @@ def unstructured_prune_model(model, conv_pruning_rate = 0.3, linear_pruning_rate
 
 
     if accuracy_sacrifice == 0.0:
-        pruner = SimplePruner(model, linear_pruning_rate)
+        pruner = SimplePruner(model, conv_pruning_rate)
         pruner.apply_magnitude_pruning()
         return model, copy.deepcopy(model), [], []
     else:

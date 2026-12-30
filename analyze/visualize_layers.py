@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 
 def plot_ones_activations_grid(
     model,
-    input_shape=(1, 3, 224, 224),
+    input_shape=(1, 3, 32, 32),
     cols=3,
     use_abs=False,
     use_mean=False,
@@ -46,7 +46,7 @@ def plot_ones_activations_grid(
     model.eval()
     try:
         ref_param = next(model.parameters())
-        ones_input = -torch.ones(input_shape, device=ref_param.device, dtype=ref_param.dtype)
+        ones_input = torch.ones(input_shape, device=ref_param.device, dtype=ref_param.dtype)
         with torch.no_grad():
             model(ones_input)
     finally:

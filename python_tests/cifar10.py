@@ -871,25 +871,23 @@ def eval_load():
     std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
 
     batch_size = 256
-    checkpoint_path = "trained_models/cifar10_948_diff.pth"
+    checkpoint_path = "trained_models/cifar10_wobatch.pth"
 
     num_test = test_images.size(0)
 
-    model = diff_res().to(device) # !!!!!!!
+    model = diff_res_wobatch(deploy=True).to(device) # !!!!!!!
     val_criterion = nn.CrossEntropyLoss()
 
     print(f"\nResuming from {checkpoint_path}...")
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
 
-    model.load_state_dict(checkpoint["model_state_dict"])
-
-    validation_loss_points = checkpoint["validation_loss_points"]
+    #model.load_state_dict(checkpoint["model_state_dict"])
+    model.load_state_dict(checkpoint)
     
     for epoch in range(0, 2):
             model.eval()
             correct = 0
             total = 0
-            running_validation_loss = 0.0
             with torch.no_grad():
                 # model.conv1.get_equivalent()
                 for i in range(0, num_test, batch_size):
@@ -897,14 +895,12 @@ def eval_load():
                     labels = test_labels[i : i + batch_size]
                     outputs = model(images)
                     loss = val_criterion(outputs, labels)
-                    running_validation_loss += loss.detach() * images.size(0)
                     _, predicted = torch.max(outputs.data, 1)
                     total += labels.size(0)
                     correct += (predicted == labels).sum().item()
     
             accuracy = 100 * correct / total
-            e_l = running_validation_loss.item() / len(test_labels)
-            validation_loss_points.append(e_l)
+            
             print(f"Test Accuracy: {accuracy:.2f}%")
 
     total_params = sum(p.numel() for p in model.parameters())
@@ -913,38 +909,67 @@ def eval_load():
     print(f"Trainable parameters: {trainable_params:,}")
     summary(model, input_size=(1, 3, 32, 32))
 
-def load_model(device, model_path):
-    model = diff_res(deploy=True).to(device)
-    checkpoint = torch.load(model_path, map_location=device, weights_only=True)
-    model.load_state_dict(checkpoint)
-    
-    return model
+    # torch.save(model.state_dict(), "cifar10_wobatch.pt")
 
-if __name__ == "__main__":
+def fine_tune(model, total_epochs=3, finetune_lr=1e-4, batch_size=256, validate=True):
+    """
+    Fine-tunes the in-memory pruned model without overwriting it from disk.
+    Because a fresh AdamW optimizer is created here, momentum buffers for
+    newly pruned channels start cleanly at 0.0!
+    """
+    num_train = train_images.size(0)
+    steps_per_epoch = math.ceil(num_train / batch_size)
+
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+
+    # Fresh optimizer guarantees zero momentum for newly pruned channels
+    optimizer = optim.AdamW(model.parameters(), lr=finetune_lr, weight_decay=3e-5)
+    scheduler = optim.lr_scheduler.OneCycleLR(
+        optimizer,
+        max_lr=finetune_lr,
+        steps_per_epoch=steps_per_epoch,
+        epochs=total_epochs
+    )
+
+    for epoch in range(total_epochs):
+        model.train()
+        running_loss = 0.0
+        perm = torch.randperm(num_train, device=device)
+
+        for i in range(0, num_train, batch_size):
+            idx = perm[i : i + batch_size]
+            images = (train_images[idx].float() / 255.0 - mean) / std
+            images = train_transform(images)
+            labels = train_labels[idx]
+
+            optimizer.zero_grad()
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+            # Our registered hooks automatically zero out gradients of pruned channels here!
+            loss.backward()
+
+            optimizer.step()
+            scheduler.step()
+            running_loss += loss.detach() * images.size(0)
+
+        epoch_loss = running_loss.item() / num_train
+        current_lr = optimizer.param_groups[0]["lr"]
+        print(f"      Epoch [{epoch + 1}/{total_epochs}] | LR: {current_lr:.6f} | Loss: {epoch_loss:.4f}")
+
+    if validate:
+        run_validation(model=model, device=device, batch_size=batch_size)
 
 
-    train_model()
-
+def unstructured_pruning(): # sometimes increases accuracy. Finds the optimal pruning strategy
+    """
+    ! displays pruning graph
     """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
-    model_path = "trained_models/cifar10_948_diff.pth"
-    model = load_model(device, model_path)
-
-    plot_ones_activations_grid(model, input_shape=(1, 3, 32, 32), use_abs=False, use_mean=False)
-    """
-    
-    #structured_prune_model(model, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
-
-
-def unstructured_pruning():
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    print(device)
-    model_path = "trained_models/cifar10_948_diff.pth"
+    model_path = "trained_models/cifar10_wobatch.pth"
     model = load_model(device, model_path)
     model.eval()
-
-    exit(0)
 
     model, max_model, rates, accuracies = unstructured_prune_model(model, 0.2, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
     run_validation(model, device, 256)
@@ -962,20 +987,46 @@ def unstructured_pruning():
     plt.savefig("pruning_vs_accuracy.png", dpi=150)  # saves to file
     plt.show()
 
+def load_model(device, model_path):
+    model = diff_res(deploy=True).to(device)
+    checkpoint = torch.load(model_path, map_location=device, weights_only=True)
+    model.load_state_dict(checkpoint)
+    
+    return model
+
+def structured_prune_model():
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    train_data = torch.load("dataset/cifar10_train.pt", weights_only=True)
+    train_images = train_data["images"].to(device)
+    train_labels = train_data["labels"].to(device)
+
+    mean = torch.tensor([0.4914, 0.4822, 0.4465], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.2470, 0.2435, 0.2616], device=device).view(1, 3, 1, 1)
+
+    train_transform = nn.Sequential(
+        K.RandomCrop((32, 32), padding=4, padding_mode="reflect"),
+        K.RandomHorizontalFlip(p=0.5),
+        K.RandomErasing(p=0.3, scale=(0.02, 0.15)), # Slightly gentler erasing for recovery
+    ).to(device)
+
+    model_path = "trained_models/cifar10_948_diff.pth"
+    model = load_model(device, model_path)
+    pruner = StructuredPruner(model)
+
+    iterative_backward_prune_and_finetune(model, pruner, fine_tune)
 
 
+if __name__ == "__main__":
 
 
+    pass
 
-    # mask = model.conv1.fused_conv.weight_mask.detach().cpu()
-    """
-    print(mask.ndim)
-    print(mask.shape)
-    slice_2d = mask[0, 0] if mask.ndim == 4 else mask[0] if mask.ndim == 3 else mask
 
-    plt.figure(figsize=(5, 5))
-    plt.imshow(slice_2d, cmap="gray", vmin=0, vmax=1)
-    plt.colorbar(label="Mask Value")
-    plt.title("Mask Visualization")
-    plt.show()
-    """
+"""
+x = torch.zeros(2,3)
+x[0][0] = 5.0
+x[1][0] = -2.0
+importance = torch.sum(torch.abs(x), dim=(1))
+print(x)
+print(importance)
+"""

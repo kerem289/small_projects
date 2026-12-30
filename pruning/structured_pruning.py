@@ -163,7 +163,51 @@ def plot_layers_3d(model, pruner, sort_filters=False): # plot layers in 3d
     plt.tight_layout()
     plt.show()
 
-def plot_layers_grid(model, pruner, cols=3, use_abs=True, sort_by_weight=True):
+def compute_mean_masks(w_imp, threshold_factor=0.5):
+    """
+    Computes boolean masks for keeping and pruning channels based on dual thresholds.
+
+    Args:
+        w_imp (np.ndarray): 1D array of filter importance scores.
+        threshold_factor (float): Factor to scale the mean (default: 0.5).
+
+    Returns:
+        keep_mask (np.ndarray): True for filters to retain.
+        prune_mask (np.ndarray): True for filters to drop (near zero).
+        pos_avg (float): Positive threshold.
+        neg_avg (float): Negative threshold.
+    """
+
+    pos_vals = w_imp[w_imp >= 0]
+    neg_vals = w_imp[w_imp <= 0]
+
+    pos_avg = np.mean(pos_vals) * threshold_factor if pos_vals.size > 0 else 0.0 # positive average
+    neg_avg = np.mean(neg_vals) * threshold_factor if neg_vals.size > 0 else 0.0 # negative average
+
+    # Prune channels falling in the near-zero dead band
+    prune_mask = (w_imp > neg_avg) & (w_imp < pos_avg)
+    keep_mask = ~prune_mask
+
+    return keep_mask, prune_mask, pos_avg, neg_avg
+
+def compute_percentage_masks(w_imp_abs, prune_percentage=30.0):
+    """
+    Computes keep and prune masks by thresholding absolute importance values.
+
+    Args:
+        w_imp_abs (np.ndarray): 1D array of absolute filter importance scores
+                                (already passed through compute_filter_importance_abs).
+        prune_percentage (float): Percentage of channels to prune (0.0 to 100.0).
+    """
+
+    threshold = np.percentile(w_imp_abs, prune_percentage)
+
+    prune_mask = w_imp_abs < threshold
+    keep_mask = ~prune_mask
+
+    return keep_mask, prune_mask
+
+def plot_layers_grid(model, pruner, cols=3, use_abs=False, sort_by_weight=True):
     layers = []
     for name, m in model.named_modules():
         if isinstance(m, nn.Conv2d):
@@ -176,22 +220,45 @@ def plot_layers_grid(model, pruner, cols=3, use_abs=True, sort_by_weight=True):
 
             # Sort BOTH weights and bias using the SAME filter order
             if sort_by_weight:
+                """
+                ? sort by bias:
+                order = np.argsort(bias)
+                bias = bias[order]
+                w_imp = w_imp[order]
+                """
                 order = np.argsort(w_imp)
                 w_imp = w_imp[order]
                 if bias is not None:
                     bias = bias[order]
-
+                
             layers.append((name, w_imp, bias))
 
     rows = math.ceil(len(layers) / cols)
     fig, axes = plt.subplots(rows, cols, figsize=(5.5 * cols, 3.5 * rows))
-    axes = np.array(axes).flatten()
+    axes = np.array(axes).flatten()    
 
     for ax, (name, w_imp, bias) in zip(axes, layers):
+        positive_weights = np.where(w_imp >= 0, w_imp, -1)
+        negatives_weights = np.where(w_imp < 0, w_imp, 1)
+
+        positive_average = 0.0
+        negative_average = 0.0
+
+        if positive_weights.size > 0:
+            pos_w = positive_weights[positive_weights >= 0]
+            positive_average = np.mean(pos_w) * 0.5
+        if negatives_weights.size >= 0:
+            neg_w = negatives_weights[negatives_weights < 0]
+            negative_average = np.mean(neg_w) * 0.5
+
         x = np.arange(len(w_imp))
 
         # Left Y-axis: Weight importance (bars)
         b1 = ax.bar(x, w_imp, color='skyblue', edgecolor='navy', width=0.8, label='Weight Imp.')
+
+        pos_mean_ax = ax.axhline(positive_average, color='navy', linestyle='--', linewidth=1.0, alpha=0.7, label='Mean Imp.')
+        neg_mean_ax = ax.axhline(negative_average, color='navy', linestyle='--', linewidth=1.0, alpha=0.7, label='Mean Imp.')
+
         ax.set_title(f"{name} ({len(w_imp)} filters)", fontsize=10)
         ax.set_xlabel('Filter Index (sorted)' if sort_by_weight else 'Filter Index', fontsize=8)
         ax.set_ylabel('Weight Importance', color='navy', fontsize=8)
@@ -208,10 +275,16 @@ def plot_layers_grid(model, pruner, cols=3, use_abs=True, sort_by_weight=True):
             ax2.tick_params(axis='y', labelcolor='crimson')
 
             # Combine legends from both axes
-            handles = [b1] + l1
+            # handles = [b1] + l1
+            handles = [b1, pos_mean_ax, neg_mean_ax] + l1
             labels = [h.get_label() for h in handles]
             ax.legend(handles, labels, fontsize=7, loc='upper left')
         else:
+            """
+            handles = [b1, l_mean]
+            labels = [h.get_label() for h in handles]
+            ax.legend(handles, labels, fontsize=7, loc='upper left')
+            """
             ax.legend(fontsize=7, loc='upper left')
             ax.text(0.98, 0.95, 'No bias', transform=ax.transAxes,
                     ha='right', va='top', fontsize=7, color='gray')
@@ -222,7 +295,6 @@ def plot_layers_grid(model, pruner, cols=3, use_abs=True, sort_by_weight=True):
 
     plt.tight_layout()
     plt.show()
-
 
 def sequential_show(model, pruner):
     for name, module in model.named_modules():
@@ -249,11 +321,182 @@ def sequential_show(model, pruner):
             plt.tight_layout()
             plt.show()
 
-def structured_prune_model(model, conv_pruning_rate = 0.3, accuracy_sacrifice = 0.0, testing = None, device=None, batch_size=128):
+def model_display(model, use_abs=False, sort_by_weight=False, cols=3):
+    """
+    use this after fusing conv layer + batch norm together for maximum inference
+    """
     pruner = StructuredPruner(model)
 
     #print(pruner.compute_filter_importance(model.conv1.fused_conv))
-    plot_layers_grid(model, pruner, use_abs=False, sort_by_weight=False, cols=3)
+    plot_layers_grid(model, pruner, use_abs=use_abs, sort_by_weight=sort_by_weight, cols=cols)
 
     return
-    
+
+def prune_mean(model, use_abs = False): # ! accuracy drops a lot
+
+    """
+    prune a range using mean of conv layers
+    """
+    pruner = StructuredPruner(model)
+    for name, m in model.named_modules():
+        if isinstance(m, nn.Conv2d):
+            # 1. Compute importance WITHOUT sorting
+            if use_abs:
+                w_imp = pruner.compute_filter_importance_abs(m).detach().cpu().numpy()
+            else:
+                w_imp = pruner.compute_filter_importance(m).detach().cpu().numpy()
+
+            # 2. Get keep/prune masks
+            keep_mask, prune_mask, pos_avg, neg_avg = compute_mean_masks(w_imp, threshold_factor=0.0)
+
+            # 3. Get integer indices
+            keep_indices = np.where(keep_mask)[0]
+            prune_indices = np.where(prune_mask)[0]
+
+            print(f"Layer {name}: {len(prune_indices)} / {len(w_imp)} channels marked for pruning")
+
+            # Example A: Soft Pruning (Zero out pruned filters)
+            with torch.no_grad():
+                m.weight.data[prune_indices] = 0.0
+                if m.bias is not None:
+                    m.bias.data[prune_indices] = 0.0
+
+    return model
+
+def prune_percentage(model, prune_percentage=30.0): # ??? doesn't work as well as expected
+    """
+    Zeroes out the weights and biases of the weakest channels based on a target percentage.
+    """
+    # Prevent PyTorch from tracking these changes as gradient operations
+    pruner = StructuredPruner(model)
+    with torch.no_grad():
+        for name, m in model.named_modules():
+            if isinstance(m, nn.Conv2d):
+                # 1. Compute raw, unsorted importance
+                w_imp = pruner.compute_filter_importance_abs(m).detach().cpu().numpy()
+
+                # 2. Get the mask for this specific layer
+                keep_mask, prune_mask = compute_percentage_masks(w_imp, prune_percentage)
+                prune_indices = np.where(prune_mask)[0]
+
+                # 3. Soft-prune weights (out_channels dim is dim 0)
+                m.weight.data[prune_indices] = 0.0
+
+                # 4. Soft-prune bias if it exists
+                if m.bias is not None:
+                    m.bias.data[prune_indices] = 0.0
+
+                actual_pruned_pct = (len(prune_indices) / len(w_imp)) * 100
+                print(f"Layer {name:20} | Pruned {len(prune_indices):4}/{len(w_imp):4} channels ({actual_pruned_pct:.1f}%)")
+
+
+def register_channel_mask_hooks(conv_layer, keep_mask_np):
+    """
+    Locks pruned channels to 0 during fine_tune() by zeroing their gradients
+    automatically during loss.backward().
+    Hook is the thing that runs each layer forward pass
+    """
+    device = conv_layer.weight.device
+
+    # Weight mask shape: (out_channels, 1, 1, 1)
+    w_mask = torch.tensor(keep_mask_np, dtype=torch.float32, device=device).view(-1, 1, 1, 1)
+
+    with torch.no_grad():
+        conv_layer.weight.data *= w_mask # zero out weigths
+
+    # Register backward hook on weight to prevent optimizer from reviving pruned filters
+    w_hook = conv_layer.weight.register_hook(lambda grad: grad * w_mask) # so loss.backward does not update zeroed out weight
+    hooks = [w_hook]
+
+    # Do the same for bias (which is always present after merging BN into Conv)
+    if conv_layer.bias is not None:
+        b_mask = torch.tensor(keep_mask_np, dtype=torch.float32, device=device)
+        with torch.no_grad():
+            conv_layer.bias.data *= b_mask
+        b_hook = conv_layer.bias.register_hook(lambda grad: grad * b_mask) # so loss.backward does not update zeroed out bias
+        hooks.append(b_hook)
+
+    return hooks
+
+def compute_active_prune_mask(w_imp_abs, current_keep_mask, prune_pct):
+    """
+    Computes which additional channels to prune out of the currently ACTIVE channels.
+    """
+    active_indices = np.where(current_keep_mask)[0]
+    if len(active_indices) == 0:
+        return current_keep_mask
+
+    active_imp = w_imp_abs[active_indices]
+    threshold = np.percentile(active_imp, prune_pct)
+
+    # Mark active filters below threshold as False (pruned)
+    newly_pruned = active_indices[active_imp < threshold]
+    new_keep_mask = current_keep_mask.copy()
+    new_keep_mask[newly_pruned] = False
+
+    return new_keep_mask
+
+def iterative_backward_prune_and_finetune(
+    model,
+    pruner,
+    fine_tune_fn,
+    prune_pct_per_step=4.0,
+    num_rounds=2,
+    skip_first_and_last=True
+):
+    """
+    !! THIS WORKS
+    Prunes Conv2d layers from last to first, calling fine_tune_fn after each layer.
+
+    Args:
+        model (nn.Module): BN-fused PyTorch model.
+        pruner: Your pruner object with `compute_filter_importance_abs(m)`.
+        fine_tune_fn (callable): Function `fine_tune_fn(model)` that trains/fine-tunes the model.
+        prune_pct_per_step (float): Percentage of active channels to prune per step.
+        num_rounds (int): Number of backward passes over the network.
+        skip_first_and_last (bool): Whether to protect the first and final Conv2d layers.
+    """
+    # 1. Gather all Conv2d layers
+    conv_layers = [(name, m) for name, m in model.named_modules() if isinstance(m, nn.Conv2d)]
+
+    if skip_first_and_last and len(conv_layers) > 2:
+        target_layers = conv_layers[1:-1]
+    else:
+        target_layers = conv_layers
+
+    target_layers = list(reversed(target_layers))
+
+    # Track cumulative keep_masks and active hooks per layer so hooks don't stack up
+    keep_masks = {
+        name: np.ones(m.weight.shape[0], dtype=bool) for name, m in target_layers
+    }
+    active_hooks = {name: [] for name, _ in target_layers}
+
+    for round_idx in range(1, num_rounds + 1):
+        print(f"\n================ PRUNING ROUND {round_idx}/{num_rounds} ================")
+
+        for name, m in target_layers:
+            w_imp_abs = pruner.compute_filter_importance_abs(m).detach().cpu().numpy()
+
+            # 2. Update cumulative keep mask for this layer
+            updated_keep_mask = compute_active_prune_mask(
+                w_imp_abs, keep_masks[name], prune_pct_per_step
+            )
+            keep_masks[name] = updated_keep_mask
+
+            # 3. Remove old hooks from previous rounds (if any) and register updated mask hooks
+            for h in active_hooks[name]:
+                h.remove()
+            active_hooks[name] = register_channel_mask_hooks(m, updated_keep_mask)
+
+            # Log pruning status
+            total_ch = len(updated_keep_mask)
+            kept_ch = np.sum(updated_keep_mask)
+            pruned_ch = total_ch - kept_ch
+            print(f"[Pruned] {name:20} | Kept: {kept_ch:4}/{total_ch:4} ({pruned_ch/total_ch*100:.1f}% zeroed)")
+
+            # 4. Fine-tune the model to recover accuracy before moving to the next layer
+            print(f"   --> Fine-tuning model after pruning {name}...")
+            fine_tune_fn(model)
+
+    return model, keep_masks, active_hooks
