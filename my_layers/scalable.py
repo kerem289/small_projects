@@ -33,9 +33,9 @@ class scalable_conv(nn.Module):
         if self.current_epoch <= self.wait_until or self.deploy:
             return
         #self.scale += min(0.1 + self.scale, 1000)
-        self.scale = min(math.pow(self.scaling_param, self.current_epoch - self.wait_until), 1000.0)
+        self.scale = min(math.pow(self.scaling_param, self.current_epoch - self.wait_until), 10000.0)
 
-    def lock_attention(self):  # ! must be called separately
+    def lock_attention(self):  # ! must be called
         with torch.no_grad():
             mask = torch.round(self.sigmoid(self.scale * self.c)).view(1, -1, 1, 1)
             self.active_layers.copy_(mask)
@@ -49,7 +49,6 @@ class scalable_conv(nn.Module):
             return self.activation(self.fused_conv(x)) * self.active_layers
 
         c_tensor = self.sigmoid(self.scale * self.c)
-        
         out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
         out = self.activation(out)
         out = out * c_tensor.view(1, -1, 1, 1)
