@@ -90,7 +90,6 @@ class fuse_infer_block(nn.Module):
         self.fused_conv.weight.data.copy_(deploy_k)
         self.fused_conv.bias.data.copy_(deploy_b)
         del self.conv1, self.conv2, self.bn1, self.bn2
-        self.deploy = True
 
 class conv_block(nn.Module):
     def __init__(self, in_dim: int, out_dim: int, kernel_s: int = 3):

@@ -394,7 +394,6 @@ def register_channel_mask_hooks(conv_layer, keep_mask_np):
     """
     Locks pruned channels to 0 during fine_tune() by zeroing their gradients
     automatically during loss.backward().
-    Hook is the thing that runs each layer forward pass
     """
     device = conv_layer.weight.device
 
@@ -495,8 +494,9 @@ def iterative_backward_prune_and_finetune(
             pruned_ch = total_ch - kept_ch
             print(f"[Pruned] {name:20} | Kept: {kept_ch:4}/{total_ch:4} ({pruned_ch/total_ch*100:.1f}% zeroed)")
 
-            # 4. Fine-tune the model to recover accuracy before moving to the next layer
             print(f"   --> Fine-tuning model after pruning {name}...")
             fine_tune_fn(model)
 
     return model, keep_masks, active_hooks
+
+

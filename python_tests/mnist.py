@@ -127,4 +127,3 @@ if __name__ == '__main__':
     train_csv_path = '../dataset/mnist_train.csv'
     test_csv_path = '../dataset/mnist_train.csv'
     run_fast_mnist_training(train_csv_path, test_csv_path)
-    pass
