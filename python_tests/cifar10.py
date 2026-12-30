@@ -295,6 +295,48 @@ class diff_res(nn.Module): # 94.8% accuracy, faster training + faster inference 
         x = self.classifier(x)
         return x
 
+
+class diff_res_wobatch(nn.Module): # 94.8% accuracy, faster training + faster inference + 1.3M parameters
+    def __init__(self, deploy=False):
+        super().__init__()
+        self.rescale = conv_add([2,2,4,4], 3)
+        self.conv1 = fuse_infer_block(3, 64, deploy=deploy)
+        self.conv2 = fuse_infer_block(64, 64, deploy=deploy)
+        self.conv3 = fuse_infer_block(64, 64, deploy=deploy)
+        self.conv4 = fuse_infer_block(64, 128, deploy=deploy)
+        self.conv5 = fuse_infer_block(128, 128, deploy=deploy)
+        self.conv6 = fuse_infer_block(128, 128, deploy=deploy)
+        self.conv7 = fuse_infer_block(128, 256, deploy=deploy)
+        self.conv8 = nn.Conv2d(256, 256, kernel_size=3, padding=1, stride=1)
+
+        self.activation = nn.ReLU()
+        self.dropout = nn.Dropout2d(0.2)
+        self.maxpool = nn.MaxPool2d(2,2)
+
+        self.classifier = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1),  # B x C x 1 x 1
+            #PerPixelChannelMix(256, 8, 8, False),  # B x 1 x 8 x 8
+            nn.Flatten(),
+            nn.Dropout(0.2),
+            nn.Linear(256, 10),
+        )
+
+    def forward(self, x):
+        x = self.rescale(x)
+        x = self.conv1(x)
+        x = self.conv2(x)
+        x = self.conv3(x)
+        x = self.maxpool(x)
+        x = self.conv4(x)
+        x = self.conv5(x)
+        x = self.dropout(x)
+        x = self.conv6(x)
+        x = self.maxpool(x)
+        x = self.conv7(x)
+        x = self.activation(self.conv8(x))
+        x = self.classifier(x)
+        return x
+
 class small_network(nn.Module):
     def __init__(self):
         super().__init__()
@@ -482,7 +524,7 @@ def train_model():
     # --- Training & Checkpoint Config ---
     total_epochs = 300
     batch_size = 256
-    checkpoint_path = "trained_models/cifar10_checkpoint_pixel.pth"
+    checkpoint_path = "trained_models/cifar10_checkpoint_wobatch.pth"
     resume = False              # Set True to load checkpoint
     extend_with_linear = False  # Set True if extending past a finished cosine schedule
     finetune_lr = 3e-4          # Starting LR when extending with LinearLR
@@ -495,7 +537,7 @@ def train_model():
     steps_per_epoch = math.ceil(num_train / batch_size)
 
 
-    model = diff_res().to(device) # !!!!!!! 
+    model = diff_res_wobatch().to(device) # !!!!!!! 
     #  (small_network  loss = 0.58,  accuracy = 90%, 434,486 ,    inverse  loss= 0.43, accuracy = 90%, 415,377)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.08)
 
@@ -879,13 +921,18 @@ def load_model(device, model_path):
     return model
 
 if __name__ == "__main__":
+
+
+    train_model()
+
+    """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
     model_path = "trained_models/cifar10_948_diff.pth"
     model = load_model(device, model_path)
 
     plot_ones_activations_grid(model, input_shape=(1, 3, 32, 32), use_abs=False, use_mean=False)
-
+    """
     
     #structured_prune_model(model, accuracy_sacrifice=0.5, testing=run_validation, device=device, batch_size=256)
 
