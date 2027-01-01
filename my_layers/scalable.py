@@ -4,6 +4,124 @@ import torch.nn.functional as F
 import math
 
 class scalable_conv(nn.Module):
+    def __init__(self, in_dim, out_dim, wait_until=50, train_until=120, max_epoch = 130, deploy=False):
+        super().__init__()
+        self.deploy = deploy
+
+        # ! dynamically calculate scaling_param when initialized
+
+        if self.deploy:
+            self.fused_conv = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=True)
+        else:
+            self.conv1 = nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1, stride=1, bias=False)
+            self.bn1 = nn.BatchNorm2d(out_dim)
+
+            self.conv2 = nn.Conv2d(in_dim, out_dim, kernel_size=1, stride=1, bias=False)
+            self.bn2 = nn.BatchNorm2d(out_dim)
+
+        self.sigmoid = nn.Sigmoid()
+        self.activation = nn.ReLU()
+
+        self.register_buffer("active_layers", torch.ones(1, out_dim, 1, 1))
+
+        self.train_until = train_until
+        self.max_epoch = max_epoch
+        self.wait_until = wait_until
+        
+        self.total_attention_epochs = max(1, train_until - wait_until)
+
+        # self.init_scale = 1
+        self.target_scale = 100.0 # ? decide this at beginning
+        self.base = 5 # ? decide this at beginning
+
+        #self.scaling_param = (self.target_scale / self.init_scale) ** (1.0 / total_attention_epochs)
+
+        self.k = (self.target_scale - 1) / (self.base - 1)
+
+        self.scale = 1
+        self.c = nn.Parameter(torch.ones(out_dim) - 0.5) # if we need it or not
+        
+        self.current_epoch = 1
+        self.current_attention = torch.ones(out_dim) - 0.5
+
+    def update_scale(self):
+        if self.current_epoch <= self.wait_until or self.deploy:
+            return
+        if self.current_epoch >= self.train_until:
+            return
+        #self.scale += min(0.5 + self.scale, 100)
+        #self.scale = min(math.pow(self.scaling_param, self.current_epoch - self.wait_until), 10000.0)
+        #self.scale = min(self.init_scale * (self.scaling_param ** (self.current_epoch - self.wait_until)), self.target_scale)
+        self.scale = 1 + (self.k) * (self.base ** (self.current_epoch / self.total_attention_epochs) - 1)
+
+    def lock_attention(self):  # ! must be called
+        with torch.no_grad():
+            mask = torch.round(self.sigmoid(self.scale * self.c)).view(1, -1, 1, 1)
+            self.active_layers.copy_(mask)
+
+    def step_epoch(self):
+        self.current_epoch += 1
+        self.update_scale()
+
+    def update_current_attention(self, sigmoid_result):
+        self.current_attention = sigmoid_result
+
+    def forward(self, x):
+        if self.deploy:
+            return self.activation(self.fused_conv(x)) * self.active_layers
+
+        c_tensor = self.sigmoid(self.scale * self.c)
+        self.update_current_attention(c_tensor)
+        out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
+        out = self.activation(out)
+        out = out * c_tensor.view(1, -1, 1, 1)
+        return out
+
+    def pad_weights(self, weight, kernel_size=3):
+        h, w = weight.shape[-2], weight.shape[-1]
+        pad_h = max(0, kernel_size - h)
+        pad_w = max(0, kernel_size - w)
+
+        pad_top = pad_h // 2
+        pad_bottom = pad_h - pad_top
+        pad_left = pad_w // 2
+        pad_right = pad_w - pad_left
+
+        # bias = [out_dim, 1, 1, 1]
+        # weight = [out_dim, in_dim, kernel_in, kernel_in]
+
+        return F.pad(weight, (pad_left, pad_right, pad_top, pad_bottom), mode='constant', value=0)
+
+    def _fuse_bn_tensor(self, conv, bn):
+        std = (bn.running_var + bn.eps).sqrt()
+        t = (bn.weight / std).reshape(-1, 1, 1, 1)
+        return conv.weight * t, bn.bias - bn.running_mean * bn.weight / std
+
+    def get_equivalent_kernel_bias(self):
+        k_1, b_1 = self._fuse_bn_tensor(self.conv1, self.bn1)
+        k_2, b_2 = self._fuse_bn_tensor(self.conv2, self.bn2)
+        kernel_1 = self.pad_weights(k_1, 3)
+        kernel_2 = self.pad_weights(k_2, 3)
+
+        return kernel_1 + kernel_2, b_1 + b_2
+
+    def get_equivalent(self):
+        if self.deploy:
+            return
+        self.deploy = True
+        deploy_k, deploy_b = self.get_equivalent_kernel_bias()
+        self.fused_conv = nn.Conv2d(self.conv1.in_channels, self.conv1.out_channels, kernel_size=3, padding=1, stride=1, bias=True).to(deploy_k.device, dtype=deploy_k.dtype)
+        self.fused_conv.weight.data.copy_(deploy_k)
+        self.fused_conv.bias.data.copy_(deploy_b)
+        del self.conv1, self.conv2, self.bn1, self.bn2
+
+
+
+
+
+
+"""
+class scalable_conv(nn.Module):
     def __init__(self, in_dim, out_dim, wait_until=150, max_epoch = 300, scaling_param = 1.02, deploy=False):
         super().__init__()
         self.deploy = deploy
@@ -91,3 +209,4 @@ class scalable_conv(nn.Module):
         self.fused_conv.weight.data.copy_(deploy_k)
         self.fused_conv.bias.data.copy_(deploy_b)
         del self.conv1, self.conv2, self.bn1, self.bn2
+"""

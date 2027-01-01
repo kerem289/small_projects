@@ -8,6 +8,9 @@ from torch.utils.data import Dataset, DataLoader
 import pandas as pd
 import numpy as np
 from torchvision import transforms
+from loss_func.loss1 import *
+import matplotlib.pyplot as plt
+from my_layers.inference import *
 
 
 class FastDataset:
@@ -51,13 +54,15 @@ class dataset(Dataset):
 class scalable_mnist(nn.Module):
     def __init__(self, deploy=False):
         super().__init__()
-        self.wait_until = 50
-        self.max_epochs = 150
-        self.scaling_param = 1.1
-        self.conv1 = scalable_conv(1, 16, self.wait_until, self.max_epochs, scaling_param=self.scaling_param, deploy=deploy)
-        self.conv2 = scalable_conv(16, 32, self.wait_until, self.max_epochs, scaling_param=self.scaling_param, deploy=deploy)
-        self.conv3 = scalable_conv(32, 16, self.wait_until, self.max_epochs, scaling_param=self.scaling_param, deploy=deploy)
-        self.conv4 = scalable_conv(16, 8, self.wait_until, self.max_epochs, scaling_param=self.scaling_param, deploy=deploy)
+        self.wait_until = 40
+        self.max_epochs = 160
+        self.train_until = 150
+        self.conv1 = scalable_conv(1, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv2 = scalable_conv(8, 16, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv3 = scalable_conv(16, 16, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv4 = scalable_conv(16, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv5 = fuse_infer_block(8, 8, deploy=deploy)
+        # self.conv5 = scalable_conv(8, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
 
         self.classifier = nn.Sequential(
             nn.Flatten(),
@@ -83,14 +88,21 @@ def test(train_path, test_path):
         transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
         transforms.RandomErasing(p=0.4, scale=(0.02, 0.2)),
     ])
+
     train_dataset = dataset(train_path, transform=train_transform)
     test_dataset = dataset(test_path)
     train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True,num_workers=4, pin_memory=True, persistent_workers=True)
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
     model = scalable_mnist().to(device)
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.AdamW(model.parameters(), lr=3e-3, weight_decay=8e-3)
-    total_epochs = 150
+    base_criterion = nn.CrossEntropyLoss()
+    criterion = MinimizeLayers(base_criterion)
+    gate_params = [p for n, p in model.named_parameters() if n.endswith(".c")]
+    other_params = [p for n, p in model.named_parameters() if not n.endswith(".c")] # do not zero out gate weights
+    optimizer = optim.AdamW([ # !! do not pull down gate parameters
+        {"params": other_params, "weight_decay": 8e-3},
+        {"params": gate_params, "weight_decay": 0.0},
+    ], lr=3e-3)
+    total_epochs = 160
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
         max_lr=3e-3,
@@ -115,7 +127,7 @@ def test(train_path, test_path):
             
             optimizer.zero_grad()
             outputs = model(images)
-            loss = criterion(outputs, labels)
+            loss = criterion(outputs, labels, model, epoch)
             loss.backward()
             optimizer.step()
             scheduler.step()
@@ -135,9 +147,9 @@ def test(train_path, test_path):
                 _, predicted = torch.max(outputs.data, 1)
                 total += labels.size(0)
                 correct += (predicted == labels).sum().item()
-                loss = criterion(outputs, labels)
+                loss = criterion(outputs, labels, model, epoch)
                 running_validation_loss += loss.detach() * images.size(0)
-                
+
         accuracy = 100 * correct / total
         e_l = running_validation_loss.item() / len(test_dataset)
         validation_loss_points.append(e_l)
@@ -146,47 +158,58 @@ def test(train_path, test_path):
             if isinstance(m, scalable_conv):
                 m.step_epoch()
 
+    """
+    for name, module in model.named_modules():
+        if isinstance(module, nn.Conv2d):
+            hooks.append(module.register_forward_hook(make_hook(name)))
+    """
+
     model.eval()
-    model.conv1.get_equivalent()
-    model.conv2.get_equivalent()
-    model.conv3.get_equivalent()
-    model.conv4.get_equivalent()
-
-    print(model.conv2.scale)
-
-    model.conv1.lock_attention()
-    model.conv2.lock_attention()
-    model.conv3.lock_attention()
-    model.conv4.lock_attention()
+    for m in model.modules():
+        if isinstance(m, scalable_conv):
+            m.get_equivalent()
+            m.lock_attention()
     torch.save(model.state_dict(), "fashion_mnist.pth")
 
-def run_val(model, device, test_csv_path):
+    print(model.conv2.scale)
+    print()
+    print(model.conv2.current_attention)
+    print()
+    print(model.conv2.active_layers)
+
+
+    plt.figure()
+    plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
+    plt.plot(xpoints, validation_loss_points, color="blue", label="Val Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.savefig("trained_models/lp.png", dpi=300, bbox_inches="tight")
+    plt.close()
+
+
     
+
+def run_val(model, device, test_csv_path):
+
     test_dataset = dataset(test_csv_path)
 
     test_loader = DataLoader(test_dataset, batch_size=512, shuffle=False, num_workers=0)
     criterion = nn.CrossEntropyLoss()
 
-    model.eval()
-    """
-    model.conv1.get_equivalent()
-    model.conv2.get_equivalent()
-    model.conv3.get_equivalent()
-    model.conv4.get_equivalent()
-    """
-    print(model.conv4.active_layers)
+    for m in model.modules():
+        if isinstance(m, scalable_conv):
+            print(m.active_layers)
+            print()
 
-    """
-    model.conv1.lock_attention()
-    model.conv2.lock_attention()
-    model.conv3.lock_attention()
-    model.conv4.lock_attention()
-    """
+    model.eval()
+    #print(model.conv4.active_layers)
 
     # print(model.conv1.active_layers)
 
     print("\nStarting evaluation...")
-    for epoch in range(1, 2):        
+    for epoch in range(1, 2):
         
         #model.conv1.get_equivalent()
         correct = 0
@@ -208,7 +231,7 @@ def run_val(model, device, test_csv_path):
 
 if __name__ == '__main__':
     test_csv_path = 'dataset/fashion-mnist_test.csv'
-
+    """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = scalable_mnist(deploy=True).to(device)
     model.load_state_dict(torch.load("fashion_mnist.pth", weights_only=True))
@@ -216,7 +239,7 @@ if __name__ == '__main__':
     run_val(model, device, test_csv_path)
 
     exit(0)
-
+    """
     train_csv_path = 'dataset/fashion-mnist_train.csv'
     
     test(train_csv_path, test_csv_path)
