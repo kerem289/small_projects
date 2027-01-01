@@ -267,15 +267,14 @@ if __name__ == '__main__':
     test_csv_path = 'dataset/fashion-mnist_test.csv'
 
 
-    """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = scalable_mnist(deploy=True).to(device)
     model.load_state_dict(torch.load("fashion_mnist.pth", weights_only=True))
     model.eval()
     run_val(model, device, test_csv_path)
     exit(0)
-    """
     
+
     train_csv_path = 'dataset/fashion-mnist_train.csv'
     
     test(train_csv_path, test_csv_path)
