@@ -54,19 +54,36 @@ class dataset(Dataset):
 class scalable_mnist(nn.Module):
     def __init__(self, deploy=False):
         super().__init__()
-        self.wait_until = 40
-        self.max_epochs = 160
-        self.train_until = 150
+        self.wait_until = 5
+        
+        self.max_epochs = 88
+        self.train_until = 80
+        # (self.train_until - self.wait_until) * 0.33
+
+        """
+        ! 10 thousand parameter + 91% accuracy
         self.conv1 = scalable_conv(1, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
         self.conv2 = scalable_conv(8, 16, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
         self.conv3 = scalable_conv(16, 16, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
         self.conv4 = scalable_conv(16, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
-        self.conv5 = fuse_infer_block(8, 8, deploy=deploy)
-        # self.conv5 = scalable_conv(8, 8, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        """
 
+        self.conv1 = fuse_infer_block(1, 4, deploy=deploy)
+        self.conv2 = fuse_infer_block(4, 8, deploy=deploy)
+        self.conv3 = scalable_conv(8, 40, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv4 = scalable_conv(40, 40, self.wait_until, self.train_until, self.max_epochs, deploy=deploy)
+        self.conv5 = fuse_infer_block(40, 8, deploy=deploy)
+
+        """
+        self.conv1 = fuse_infer_block(1, 4, deploy=deploy)
+        self.conv2 = fuse_infer_block(4, 8, deploy=deploy)
+        self.conv3 = fuse_infer_block(8, 12, deploy=deploy)
+        self.conv4 = fuse_infer_block(12, 9, deploy=deploy)
+        self.conv5 = fuse_infer_block(9, 8, deploy=deploy)
+        """
         self.classifier = nn.Sequential(
             nn.Flatten(),
-            nn.Dropout(0.2),
+            #nn.Dropout(0.1),
             nn.Linear(392, 10)
         )
 
@@ -77,16 +94,23 @@ class scalable_mnist(nn.Module):
         x = F.max_pool2d(x, 2, 2)
         x = self.conv3(x)
         x = self.conv4(x)
+        x = self.conv5(x)
         x = self.classifier(x)
         return x
 
 def test(train_path, test_path):
+
+    """
+    learning rate
+    dropout
+    weight decay
+    """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
     train_transform = transforms.Compose([
         transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomAffine(degrees=10, translate=(0.08, 0.08), scale=(0.95, 1.05)),
-        transforms.RandomErasing(p=0.4, scale=(0.02, 0.2)),
+        transforms.RandomAffine(degrees=8, translate=(0.08, 0.08), scale=(0.95, 1.05)),
+        transforms.RandomErasing(p=0.4, scale=(0.02, 0.18)),
     ])
 
     train_dataset = dataset(train_path, transform=train_transform)
@@ -102,7 +126,7 @@ def test(train_path, test_path):
         {"params": other_params, "weight_decay": 8e-3},
         {"params": gate_params, "weight_decay": 0.0},
     ], lr=3e-3)
-    total_epochs = 160
+    total_epochs = model.max_epochs
     scheduler = optim.lr_scheduler.OneCycleLR(
         optimizer, 
         max_lr=3e-3,
@@ -169,15 +193,20 @@ def test(train_path, test_path):
         if isinstance(m, scalable_conv):
             m.get_equivalent()
             m.lock_attention()
+
+    for m in model.modules():
+        if isinstance(m, fuse_infer_block):
+            m.get_equivalent()
+
     torch.save(model.state_dict(), "fashion_mnist.pth")
 
-    print(model.conv2.scale)
+    """
+    print(model.conv3.c)
     print()
-    print(model.conv2.current_attention)
+    print(model.conv3.current_attention)
     print()
-    print(model.conv2.active_layers)
-
-
+    print(model.conv3.active_layers)
+    """
     plt.figure()
     plt.plot(xpoints, training_loss_points, color="green", label="Train Loss")
     plt.plot(xpoints, validation_loss_points, color="blue", label="Val Loss")
@@ -200,7 +229,7 @@ def run_val(model, device, test_csv_path):
 
     for m in model.modules():
         if isinstance(m, scalable_conv):
-            print(m.active_layers)
+            print(m.active_layers.squeeze())
             print()
 
     model.eval()
@@ -209,6 +238,11 @@ def run_val(model, device, test_csv_path):
     # print(model.conv1.active_layers)
 
     print("\nStarting evaluation...")
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+    print(f"Total parameters: {total_params:,}")
+    print(f"Trainable parameters: {trainable_params:,}")
     for epoch in range(1, 2):
         
         #model.conv1.get_equivalent()
@@ -231,15 +265,17 @@ def run_val(model, device, test_csv_path):
 
 if __name__ == '__main__':
     test_csv_path = 'dataset/fashion-mnist_test.csv'
+
+
     """
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = scalable_mnist(deploy=True).to(device)
     model.load_state_dict(torch.load("fashion_mnist.pth", weights_only=True))
     model.eval()
     run_val(model, device, test_csv_path)
-
     exit(0)
     """
+    
     train_csv_path = 'dataset/fashion-mnist_train.csv'
     
     test(train_csv_path, test_csv_path)

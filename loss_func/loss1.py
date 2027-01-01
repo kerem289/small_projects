@@ -30,30 +30,39 @@ class CrossEntroty(nn.Module):
         return -torch.mean(target * torch.log(pred) + (1.0 - target) * torch.log(1.0 - pred))
 
 class MinimizeLayers(nn.Module):
+    # ! first increase then decrease
     def __init__(self, base_loss):
         super().__init__()
 
         self.base_loss = base_loss
         self.eps = 0
-        self.max_eps = 0.25 # ? dynamically change this
+        self.scaling_eps = 1.4 # ? dynamically change this
+
+        self.l1_loss_eps = 1 # encourages pushing weights to 0
+        self.polarization_loss_eps = 0.6 # encourages pushing weights to 0 and 1
 
     def calculate_c_loss(self, model, current_epoch):
         if current_epoch <= model.wait_until or current_epoch >= model.train_until:
             self.eps = 0.0
             return torch.tensor(0.0, device=next(model.parameters()).device)
         else:
-            progress = min(1,(current_epoch - model.wait_until) / (model.train_until - model.wait_until))
-            self.eps = self.max_eps * progress
+            progress = (current_epoch - model.wait_until) / (model.train_until - model.wait_until)
+            progress = min(1.0, max(0.0, progress))
+            #self.eps = self.scaling_eps * 2 * (progress ** 2) * (1 - progress)
+            self.eps = self.scaling_eps * 2 * (progress) * ((1-progress) ** 2)
+
             all_gates = []
             for module in model.modules():
                 if module.__class__.__name__ == "scalable_conv" and not module.deploy:
-                    soft_gate = module.current_attention
-                    all_gates.append(soft_gate.to(device=next(model.parameters()).device))
+                    all_gates.append(module.current_attention.to(device=next(model.parameters()).device))
             if not all_gates:
                 return torch.tensor(0.0, device=next(model.parameters()).device)
 
-            mean_gate_val = torch.mean(torch.cat([g.flatten() for g in all_gates]))
-            return self.eps * mean_gate_val
+            gates = torch.cat([g.flatten() for g in all_gates])
+            l1_loss = torch.mean(gates) # encourage lower channel count
+            polarization_loss = torch.mean(4.0 * gates * (1.0 - gates))
+
+            return self.eps * (self.l1_loss_eps * l1_loss + self.polarization_loss_eps * polarization_loss)
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor, model, current_epoch) -> torch.Tensor:
         return self.base_loss(pred, target) + self.calculate_c_loss(model, current_epoch)

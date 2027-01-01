@@ -3,8 +3,14 @@ import torch
 import torch.nn.functional as F
 import math
 
+"""
+
+!!!!! instead of strict 1 and 0, have 0 and others (max = 1), then fuse others into conv layer (can do without losing accuracy)
+!!!!! during training, force some of the layers being 0
+
+"""
 class scalable_conv(nn.Module):
-    def __init__(self, in_dim, out_dim, wait_until=50, train_until=120, max_epoch = 130, deploy=False):
+    def __init__(self, in_dim, out_dim, wait_until=30, train_until=120, max_epoch = 130, deploy=False):
         super().__init__()
         self.deploy = deploy
 
@@ -27,32 +33,28 @@ class scalable_conv(nn.Module):
         self.train_until = train_until
         self.max_epoch = max_epoch
         self.wait_until = wait_until
-        
-        self.total_attention_epochs = max(1, train_until - wait_until)
 
-        # self.init_scale = 1
-        self.target_scale = 100.0 # ? decide this at beginning
-        self.base = 5 # ? decide this at beginning
-
-        #self.scaling_param = (self.target_scale / self.init_scale) ** (1.0 / total_attention_epochs)
+        self.total_attention_epochs = max(1, train_until - wait_until) # (b)
+        self.target_scale = 9.0 # ? decide this at beginning (a), do not increase this until self.eps in loss reaches max
+        self.base = 1.6 # ? decide this at beginning (c)
 
         self.k = (self.target_scale - 1) / (self.base - 1)
 
-        self.scale = 1
-        self.c = nn.Parameter(torch.ones(out_dim) - 0.5) # if we need it or not
+        self.scale = 1 # ! must go up down then up again (do it)
+        self.c = nn.Parameter(torch.ones(out_dim))
         
         self.current_epoch = 1
-        self.current_attention = torch.ones(out_dim) - 0.5
+        self.current_attention = torch.ones(out_dim)
 
     def update_scale(self):
-        if self.current_epoch <= self.wait_until or self.deploy:
+        if self.current_epoch <= self.wait_until or self.deploy: # ? remove self.current_epoch <= self.wait_until
             return
         if self.current_epoch >= self.train_until:
             return
         #self.scale += min(0.5 + self.scale, 100)
         #self.scale = min(math.pow(self.scaling_param, self.current_epoch - self.wait_until), 10000.0)
         #self.scale = min(self.init_scale * (self.scaling_param ** (self.current_epoch - self.wait_until)), self.target_scale)
-        self.scale = 1 + (self.k) * (self.base ** (self.current_epoch / self.total_attention_epochs) - 1)
+        self.scale = 1 + (self.k) * (self.base ** (min(self.current_epoch - self.wait_until, self.total_attention_epochs) / self.total_attention_epochs) - 1)
 
     def lock_attention(self):  # ! must be called
         with torch.no_grad():
@@ -70,11 +72,19 @@ class scalable_conv(nn.Module):
         if self.deploy:
             return self.activation(self.fused_conv(x)) * self.active_layers
 
-        c_tensor = self.sigmoid(self.scale * self.c)
-        self.update_current_attention(c_tensor)
+        soft_gate = self.sigmoid(self.scale * self.c)
+        self.update_current_attention(soft_gate)
+        # STE
+        # the network sees only 1s and 0s but pytorch tracks only soft_gate gradients
+        if self.current_epoch > self.wait_until:
+            hard_gate = torch.round(soft_gate)
+            gate = soft_gate + (hard_gate - soft_gate).detach()
+        else:
+            gate = soft_gate
+        
         out = self.bn1(self.conv1(x)) + self.bn2(self.conv2(x))
         out = self.activation(out)
-        out = out * c_tensor.view(1, -1, 1, 1)
+        out = out * gate.view(1, -1, 1, 1)
         return out
 
     def pad_weights(self, weight, kernel_size=3):
